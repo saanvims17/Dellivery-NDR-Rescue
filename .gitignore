@@ -1,0 +1,21 @@
+ndr.db
+.env
+__pycache__/
+
+venv/
+.venv/
+__pycache__/
+.DS_Store
+.env
+
+# Local pilot data and source materials
+1797841775583-dellivery_pack_v1.1/
+*.jsonl
+
+# Local environment
+.env
+venv/
+.venv/
+__pycache__/
+.DS_Store
+*.pyc

@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:15px system-ui;margin:0 auto;max-width:900px;padding:12px;color:#14231f;background:#f3f7f6}button,input,select{font:inherit;padding:8px}div.m{background:#fff;padding:8px 12px;margin:6px 0;border-radius:8px;width:fit-content;max-width:80%}div.customer{margin-left:auto;background:#cfeadd}#rows button{display:block;width:100%;text-align:left}</style><title>Delivery chat</title><h3>Your delivery</h3><div id="log"></div><input id="t" aria-label="Message" placeholder="Type a reply"> <button id="s">Send</button>
+<script>const $=i=>document.getElementById(i);const el=(t,x,c)=>{const e=document.createElement(t);e.textContent=x;e.className=c||"";return e};const bubbles=a=>$("log").replaceChildren(...a.map(m=>el("div",m.who=="desk"?"Desk: "+m.text:m.text,"m "+m.who)));
+const u="/api/chat/"+new URLSearchParams(location.search).get("c");
+const load=async()=>bubbles(await(await fetch(u)).json());
+$("s").onclick=async()=>{const text=$("t").value.trim();if(!text)return;$("t").value="";await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text})});load()};
+$("t").onkeydown=e=>{if(e.key=="Enter")$("s").click()};load();setInterval(load,3000)</script>
