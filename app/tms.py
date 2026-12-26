@@ -277,3 +277,20 @@ async def _demo_write(self, *args, **kwargs):
     return {"ok": True, "simulated": True}
 
 TMS.__init__, TMS.call, TMS.write = _demo_init, _demo_call, _demo_write
+
+
+# Demo shipments rotate through the failure reasons in the pilot dataset.
+import itertools, json
+from pathlib import Path
+
+_events = itertools.cycle(json.loads((Path(__file__).parent / "demo_events.json").read_text()))
+_base_call = TMS.call
+
+async def _dataset_call(self, method, path, *args, **kwargs):
+    response = await _base_call(self, method, path, *args, **kwargs)
+    if self.demo and path == "/v1/sandbox/ndr":
+        event = next(_events)
+        response.update(reason_code=event["reason_code"], brand=event["brand"] + " (demo)")
+    return response
+
+TMS.call = _dataset_call

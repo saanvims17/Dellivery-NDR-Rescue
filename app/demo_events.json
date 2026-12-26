@@ -1,0 +1,22 @@
+[
+ {
+  "reason_code": "CUSTOMER_NOT_REACHABLE",
+  "brand": "Wakefit"
+ },
+ {
+  "reason_code": "COD_NOT_READY",
+  "brand": "Bewakoof"
+ },
+ {
+  "reason_code": "CUSTOMER_REFUSED",
+  "brand": "Lenskart Lite"
+ },
+ {
+  "reason_code": "FUTURE_DELIVERY_REQUESTED",
+  "brand": "Lenskart Lite"
+ },
+ {
+  "reason_code": "ADDRESS_ISSUE",
+  "brand": "Sugar Cosmetics"
+ }
+]

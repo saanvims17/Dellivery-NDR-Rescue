@@ -419,3 +419,44 @@ async def handle(conversation, text, tms):
         "ask",
         brand=conversation.get("brand", "your"),
     )
+
+
+# Opening message per failure reason: English, Hinglish, Hindi, Tamil.
+REASON_ASK = {
+    "CUSTOMER_NOT_REACHABLE": [
+        "We couldn't reach you for your {brand} delivery. Reply with a day and time (morning/afternoon/evening). Reply STOP to opt out.",
+        "Aapki {brand} delivery ke liye aapse contact nahi ho paya. Din aur time (subah/dopahar/shaam) likhein. Band karne ke liye STOP.",
+        "आपकी {brand} डिलीवरी के लिए आपसे संपर्क नहीं हो पाया। दिन और समय (सुबह/दोपहर/शाम) लिखें। बंद करने के लिए STOP।",
+        "உங்கள் {brand} டெலிவரிக்காக உங்களை தொடர்பு கொள்ள முடியவில்லை. நாள் மற்றும் நேரம் (காலை/மதியம்/மாலை) அனுப்பவும். நிறுத்த STOP."],
+    "ADDRESS_ISSUE": [
+        "We couldn't find the address for your {brand} order. Send house number, street, landmark and 6-digit pincode, separated by commas. Reply STOP to opt out.",
+        "Aapke {brand} order ka address nahi mila. House number, street, landmark aur 6-digit pincode comma ke saath bhejein. Band karne ke liye STOP.",
+        "आपके {brand} ऑर्डर का पता नहीं मिला। मकान नंबर, गली, लैंडमार्क और 6 अंकों का पिनकोड कॉमा लगाकर भेजें। बंद करने के लिए STOP।",
+        "உங்கள் {brand} ஆர்டரின் முகவரி கிடைக்கவில்லை. வீட்டு எண், தெரு, அடையாளம், 6 இலக்க பின்கோடு ஆகியவற்றை காற்புள்ளியுடன் அனுப்பவும். நிறுத்த STOP."],
+    "FUTURE_DELIVERY_REQUESTED": [
+        "You asked for your {brand} order later. Reply with a day and time (morning/afternoon/evening) within 3 days. Reply STOP to opt out.",
+        "Aapne {brand} delivery baad mein maangi thi. 3 din ke andar ka din aur time (subah/dopahar/shaam) likhein. Band karne ke liye STOP.",
+        "आपने {brand} डिलीवरी बाद में माँगी थी। 3 दिन के अंदर का दिन और समय लिखें। बंद करने के लिए STOP।",
+        "{brand} டெலிவரியை பின்னர் கேட்டீர்கள். 3 நாட்களுக்குள் நாள் மற்றும் நேரம் அனுப்பவும். நிறுத்த STOP."],
+    "CUSTOMER_REFUSED": [
+        "Your {brand} delivery was marked as refused. If you still want it, reply with a day and time. If not, reply 'return'. Reply STOP to opt out.",
+        "Aapki {brand} delivery refused mark hui hai. Chahiye toh din aur time likhein, nahi toh 'return'. Band karne ke liye STOP.",
+        "आपकी {brand} डिलीवरी अस्वीकार दर्ज हुई है। चाहिए तो दिन और समय लिखें, नहीं तो 'वापस'। बंद करने के लिए STOP।",
+        "உங்கள் {brand} டெலிவரி மறுக்கப்பட்டதாக பதிவாகியுள்ளது. வேண்டுமெனில் நாள் மற்றும் நேரம், இல்லையெனில் 'வேண்டாம்' என அனுப்பவும். நிறுத்த STOP."],
+    "COD_NOT_READY": [
+        "Cash wasn't ready for your {brand} order. Reply 'pay online', or a day and time when you'll have cash. Reply STOP to opt out.",
+        "Aapke {brand} order ke liye cash ready nahi tha. 'online pay' likhein, ya din aur time batayein. Band karne ke liye STOP.",
+        "आपके {brand} ऑर्डर के लिए नकद तैयार नहीं था। 'ऑनलाइन' लिखें, या दिन और समय बताएँ। बंद करने के लिए STOP।",
+        "உங்கள் {brand} ஆர்டருக்கு பணம் தயாராக இல்லை. 'ஆன்லைன்' அல்லது நாள் மற்றும் நேரம் அனுப்பவும். நிறுத்த STOP."],
+}
+
+_say = say
+
+async def say(conversation, key, **kwargs):
+    options = REASON_ASK.get(conversation.get("reason_code"))
+    if key != "ask" or not options:
+        return await _say(conversation, key, **kwargs)
+    language = conversation.get("lang", 0)
+    language = language if language in range(4) else 0
+    conversation.setdefault("timeline", []).append(("agent", key))
+    return [{"text": options[language].format(**kwargs)}]
