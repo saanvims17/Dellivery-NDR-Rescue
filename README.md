@@ -11,3 +11,6 @@ Not built: per-brand config, voice, cost report.
 
 ## AI usage log
 - Claude (Anthropic): wrote the initial code, tests and docs from the pilot pack. Add your own changes here.
+
+## Demo mode
+Set `TMS_KEY=demo` to use a simulated TMS. Nothing is sent to the real sandbox, and the live TMS flow is not yet verified.

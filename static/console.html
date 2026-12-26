@@ -1,12 +1,452 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:15px system-ui;margin:0 auto;max-width:900px;padding:12px;color:#14231f;background:#f3f7f6}button,input,select{font:inherit;padding:8px}div.m{background:#fff;padding:8px 12px;margin:6px 0;border-radius:8px;width:fit-content;max-width:80%}div.customer{margin-left:auto;background:#cfeadd}#rows button{display:block;width:100%;text-align:left}</style><title>NDR desk</title><h2>NDR desk</h2><p id="met"></p>
-<select id="f" aria-label="Status"><option value="">All</option><option>open</option><option>handoff</option><option>human</option><option>resolved</option><option>closed</option><option>opted_out</option></select> <button id="new">New test shipment</button>
-<section id="d" hidden><h3 id="h"></h3><a id="link" target="_blank">Open customer chat</a><div id="log"></div><button id="take">Take over</button> <button id="rel">Release</button> <input id="t" aria-label="Desk reply"> <button id="send">Send</button><ol id="tl"></ol></section><div id="rows"></div>
-<script>const $=i=>document.getElementById(i);const el=(t,x,c)=>{const e=document.createElement(t);e.textContent=x;e.className=c||"";return e};const bubbles=a=>$("log").replaceChildren(...a.map(m=>el("div",m.who=="desk"?"Desk: "+m.text:m.text,"m "+m.who)));
-const pw=prompt("Ops password");let id;
-const api=async(p,body)=>{const r=await fetch(p,{method:body?"POST":"GET",headers:{"x-ops":pw,"Content-Type":"application/json"},body:body&&JSON.stringify(body)});if(!r.ok){$("met").textContent="Request failed: "+r.status;throw r}return r.json()};
-async function load(){const r=await api("/api/ops"),m=r.metrics;$("met").textContent="Contacted "+m.contacted+", resolved "+m.resolved+", rescued "+m.rescued_pct+"%, median "+m.median_minutes+" min";
-$("rows").replaceChildren(...r.rows.filter(x=>!$("f").value||x.status==$("f").value).slice(-100).reverse().map(x=>{const b=el("button",x.awb+", "+x.brand+", "+x.status);b.onclick=()=>{id=x.id;show()};return b}))}
-async function show(){if(!id)return;const c=await api("/api/ops/"+id);$("d").hidden=false;$("h").textContent=c.awb+" ("+c.status+")";$("link").href="/chat?c="+id;bubbles(c.chat);$("tl").replaceChildren(...c.timeline.map(x=>el("li",x.join(": "))))}
-const act=async(a,text="")=>{await api("/api/ops/"+id+"/"+a,{text});show();load()};
-$("take").onclick=()=>act("takeover");$("rel").onclick=()=>act("release");$("send").onclick=()=>{act("send",$("t").value);$("t").value=""};
-$("new").onclick=async()=>{id=(await api("/api/ops-new",{})).id;load();show()};$("f").onchange=load;load();setInterval(()=>{load();show()},10000)</script>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Noto+Sans:wght@400;500;600&display=swap">
+<style>
+    :root {
+        --ink: #0d2b33;
+        --teal: #11695f;
+        --bg: #e9eff0;
+        --card: #fff;
+        --line: #dbe4e6;
+        --mute: #64797f;
+        --amber: #a85d00;
+        --mint: #d8f1e7
+    }
+
+    * {
+        box-sizing: border-box
+    }
+
+    [hidden] {
+        display: none !important
+    }
+
+    body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 14px/1.5 'Noto Sans', system-ui, sans-serif
+    }
+
+    h1,
+    h2,
+    .num {
+        font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+        margin: 0
+    }
+
+    h1 {
+        font-size: 20px
+    }
+
+    h2 {
+        font-size: 16px
+    }
+
+    button,
+    input,
+    select {
+        font: inherit;
+        color: inherit;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 9px 14px;
+        background: var(--card)
+    }
+
+    button {
+        cursor: pointer;
+        font-weight: 500
+    }
+
+    button:hover {
+        border-color: var(--teal)
+    }
+
+    button.primary {
+        background: var(--teal);
+        border-color: var(--teal);
+        color: #fff
+    }
+
+    :focus-visible {
+        outline: 3px solid #e39a2d;
+        outline-offset: 1px
+    }
+
+    header {
+        background: var(--ink);
+        color: #fff;
+        padding: 14px 22px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center
+    }
+
+    .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px
+    }
+
+    .log {
+        flex: 1;
+        overflow: auto;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        background: #f4f8f8
+    }
+
+    .m {
+        max-width: 80%;
+        padding: 10px 14px;
+        border-radius: 16px 16px 16px 4px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        align-self: flex-start;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere
+    }
+
+    .m.customer {
+        align-self: flex-end;
+        background: var(--mint);
+        border-color: #b9e2d1;
+        border-radius: 16px 16px 4px 16px
+    }
+
+    .m.desk {
+        background: #fff3dc
+    }
+
+    .bar {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 12px;
+        border-top: 1px solid var(--line)
+    }
+
+    .bar input {
+        flex: 1;
+        min-width: 120px
+    }
+</style>
+<script>
+    const $ = i => document.getElementById(i);
+    const el = (t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e };
+    function bubbles(a) {
+        const l = $("log"), k = JSON.stringify(a); if (l.dataset.k === k) return; l.dataset.k = k;
+        l.replaceChildren(...a.map(m => el("div", (m.who == "desk" ? "Desk: " : "") + m.text, "m " + m.who))); l.scrollTop = l.scrollHeight
+    }
+</script>
+<title>Dellivery NDR desk</title>
+<style>
+    #login {
+        max-width: 360px;
+        margin: 14vh auto;
+        padding: 28px;
+        display: grid;
+        gap: 12px
+    }
+
+    .metrics {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 12px;
+        padding: 16px 16px 0
+    }
+
+    .metrics div {
+        padding: 12px 16px;
+        color: var(--mute)
+    }
+
+    .num {
+        font-size: 32px;
+        color: var(--ink)
+    }
+
+    main {
+        display: grid;
+        grid-template-columns: 320px 1fr 240px;
+        gap: 12px;
+        padding: 16px;
+        height: calc(100vh - 170px);
+        min-height: 440px
+    }
+
+    main>* {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        min-height: 0
+    }
+
+    .head {
+        padding: 12px 16px;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px
+    }
+
+    #rows {
+        overflow: auto
+    }
+
+    #rows button {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        text-align: left;
+        border: 0;
+        border-bottom: 1px solid var(--line);
+        border-radius: 0
+    }
+
+    #rows button.on {
+        background: var(--mint)
+    }
+
+    small {
+        display: block;
+        color: var(--mute)
+    }
+
+    .chip {
+        font-size: 12px;
+        padding: 2px 10px;
+        border-radius: 99px;
+        background: #e6edef;
+        white-space: nowrap
+    }
+
+    .resolved {
+        background: var(--mint);
+        color: #08594a
+    }
+
+    .handoff,
+    .human {
+        background: #fff0d4;
+        color: var(--amber)
+    }
+
+    ol {
+        list-style: none;
+        margin: 0;
+        padding: 18px
+    }
+
+    li {
+        position: relative;
+        padding: 0 0 26px 26px;
+        color: var(--mute)
+    }
+
+    li:before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 4px;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        border: 2px solid var(--line);
+        background: #fff
+    }
+
+    li:after {
+        content: "";
+        position: absolute;
+        left: 5px;
+        top: 18px;
+        bottom: 2px;
+        width: 2px;
+        background: var(--line)
+    }
+
+    li:last-child:after {
+        display: none
+    }
+
+    li.done {
+        color: var(--ink);
+        font-weight: 600
+    }
+
+    li.done:before {
+        background: var(--teal);
+        border-color: var(--teal)
+    }
+
+    li.done:after {
+        background: var(--teal)
+    }
+
+    .empty {
+        margin: auto;
+        padding: 24px;
+        color: var(--mute);
+        text-align: center
+    }
+
+    @media(max-width:900px) {
+        main {
+            grid-template-columns: 1fr;
+            height: auto
+        }
+
+        main>* {
+            min-height: 320px
+        }
+
+        .metrics {
+            grid-template-columns: 1fr 1fr
+        }
+    }
+
+    .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 10px 12px
+    }
+
+    .tabs button {
+        padding: 4px 10px;
+        font-size: 12px;
+        border-radius: 99px
+    }
+
+    .tabs button.on {
+        background: var(--ink);
+        color: #fff
+    }
+
+    #q {
+        margin: 10px 12px 0
+    }
+
+    #rows button.urgent {
+        box-shadow: inset 4px 0 var(--amber)
+    }
+
+    .canned {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        padding: 10px 12px 0
+    }
+
+    .canned button {
+        font-size: 12px;
+        padding: 5px 10px
+    }
+
+    aside {
+        overflow: auto !important
+    }
+
+    #activity {
+        margin: 0;
+        padding: 12px 16px;
+        border-top: 1px solid var(--line);
+        color: var(--mute);
+        font-size: 12px
+    }
+
+    #activity p {
+        margin: 0 0 6px
+    }
+
+    .metrics div:nth-child(3) {
+        background: var(--teal);
+        color: #d8f1e7
+    }
+
+    .metrics div:nth-child(3) .num {
+        color: #fff
+    }
+</style>
+<header>
+    <h1>Dellivery NDR desk</h1><button id="new" class="primary" hidden>New test shipment</button>
+</header>
+<form id="login" class="card">
+    <h2>Sign in to the desk</h2><input id="pw" type="password" aria-label="Ops password" placeholder="Ops password"
+        required><button class="primary">Sign in</button>
+</form>
+<p id="err" role="alert" style="text-align:center;color:var(--amber);margin:8px"></p>
+<div id="app" hidden>
+    <section class="metrics" id="met"></section>
+    <main>
+        <nav class="card">
+            <div class="head">
+                <h2>Shipments</h2>
+            </div><input id="q" type="search" aria-label="Search AWB or brand" placeholder="Search AWB or brand">
+            <div class="tabs" id="tabs"></div>
+            <div id="rows"></div>
+        </nav>
+        <section class="card">
+            <div class="head">
+                <h2 id="h">Conversation</h2><a id="link" target="_blank" hidden>Open customer chat</a>
+            </div>
+            <p id="empty" class="empty">Choose a shipment, or create a test shipment.</p>
+            <div id="log" class="log" hidden></div>
+            <div class="canned" id="canned" hidden></div>
+            <div class="bar" id="actions" hidden><button id="take">Take over</button><button id="rel">Release to
+                    agent</button><input id="t" aria-label="Desk reply"><button id="send" class="primary">Send
+                    reply</button></div>
+        </section>
+        <aside class="card">
+            <div class="head">
+                <h2>Rescue route</h2>
+            </div>
+            <ol id="route"></ol>
+            <div id="activity"></div>
+        </aside>
+    </main>
+</div>
+<script>
+    let pw = "", id = "", timer, tab = "all";
+    const urgent = x => x.status == "handoff" || x.status == "human";
+    const name = s => s == "human" ? "with desk" : s.replace("_", " ");
+    async function api(p, body) {
+        const r = await fetch(p, { method: body ? "POST" : "GET", headers: { "x-ops": pw, "Content-Type": "application/json" }, body: body && JSON.stringify(body) });
+        if (!r.ok) { $("err").textContent = r.status == 401 ? "Wrong password. Try again." : "Request failed (" + r.status + ")."; throw Error(r.status) } $("err").textContent = ""; const t = await r.text(); return t ? JSON.parse(t) : null
+    }
+    async function load() {
+        const { metrics: m, rows } = await api("/api/ops");
+        $("met").replaceChildren(...[["Contacted", m.contacted], ["Resolved", m.resolved], ["Rescued", m.rescued_pct + "%"], ["Median minutes to resolve", m.median_minutes]].map(([k, v]) => { const d = el("div", k, "card"); d.prepend(el("div", v, "num")); return d }));
+        const tabs = [["all", "All", () => true], ["desk", "Needs desk", urgent], ["open", "Open", x => x.status == "open"], ["resolved", "Resolved", x => x.status == "resolved"], ["stopped", "Closed", x => x.status == "closed" || x.status == "opted_out"]];
+        $("tabs").replaceChildren(...tabs.map(([k, label, f]) => { const b = el("button", label + " " + rows.filter(f).length, k == tab ? "on" : ""); b.onclick = () => { tab = k; refresh() }; return b }));
+        const q = $("q").value.trim().toLowerCase(), match = tabs.find(t => t[0] == tab)[2];
+        const list = rows.filter(x => match(x) && (x.awb + " " + x.brand).toLowerCase().includes(q)).reverse().sort((a, b) => urgent(b) - urgent(a)).slice(0, 100);
+        $("rows").replaceChildren(...(list.length ? list.map(x => { const b = el("button", null, [x.id == id ? "on" : "", urgent(x) ? "urgent" : ""].join(" ")), s = el("span", x.awb); s.append(el("small", x.brand)); b.append(s, el("span", name(x.status), "chip " + x.status)); b.onclick = () => { id = x.id; refresh() }; return b }) : [el("p", "No matching shipments.", "empty")]))
+    }
+    async function show() {
+        if (!id) return; const want = id, c = await api("/api/ops/" + id); if (want != id) return;
+        $("empty").hidden = true; $("log").hidden = $("actions").hidden = $("link").hidden = false; $("h").textContent = c.awb + ", " + name(c.status); $("link").href = "/chat?c=" + id; bubbles(c.chat);
+        const human = c.status == "human"; $("canned").hidden = !human;
+        $("activity").replaceChildren(el("h2", "Activity"), ...(c.timeline || []).slice(-12).reverse().map(t => el("p", (Array.isArray(t) ? t : [t.actor || t.who, t.event || t.what || t.type]).filter(Boolean).join(": ").replaceAll("_", " ")))); $("take").hidden = human; $("rel").hidden = !human; $("t").disabled = $("send").disabled = !human; $("t").placeholder = human ? "Reply as the desk" : "Take over to reply"; $("take").disabled = c.status == "opted_out";
+        const wrote = c.status == "resolved" || (c.timeline || []).some(t => JSON.stringify(t).includes('"tms"'));
+        $("route").replaceChildren(...[["Delivery failed", true], ["Customer contacted", c.chat.length > 0], ["Customer replied", c.chat.some(x => x.who == "customer")], ["Outcome saved", wrote || c.status == "opted_out"]].map(([s, d]) => el("li", s, d ? "done" : "")))
+    }
+    const refresh = () => Promise.all([load(), show()]).catch(() => { });
+    const act = async (a, text = "") => { await api("/api/ops/" + id + "/" + a, { text }); refresh() };
+    $("login").onsubmit = async e => { e.preventDefault(); pw = $("pw").value; await load(); $("login").hidden = true; $("app").hidden = $("new").hidden = false; clearInterval(timer); timer = setInterval(refresh, 4000) };
+    $("take").onclick = () => act("takeover"); $("rel").onclick = () => act("release");
+    const reply = () => { const v = $("t").value.trim(); if (v) { $("t").value = ""; act("send", v) } }; $("send").onclick = reply; $("t").onkeydown = e => { if (e.key == "Enter") reply() };
+    $("new").onclick = async () => { $("new").disabled = true; try { id = (await api("/api/ops-new", {})).id; tab = "all"; $("q").value = ""; refresh() } finally { $("new").disabled = false } };
+    $("q").oninput = () => load();
+    $("canned").append(...["Which day and time suits you?", "Please share your house number, landmark and pincode.", "Thank you, our team is checking this."].map(x => { const b = el("button", x); b.onclick = () => { $("t").value = x; $("t").focus() }; return b }));
+</script>

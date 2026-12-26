@@ -247,3 +247,33 @@ class TMS:
             page = response.get("next_page")
 
         return results
+
+
+# Demo mode: a key of "demo" uses a simulated TMS (for when the sandbox is down).
+import uuid
+
+_init, _call, _write = TMS.__init__, TMS.call, TMS.write
+
+def _demo_init(self, key, *args, **kwargs):
+    _init(self, key, *args, **kwargs)
+    self.demo = key == "demo"
+
+async def _demo_call(self, method, path, *args, **kwargs):
+    if not self.demo:
+        return await _call(self, method, path, *args, **kwargs)
+    if "/pincodes/" in path:
+        return {"serviceable": not path.rsplit("/", 1)[1].startswith("99")}
+    if path == "/v1/sandbox/ndr":
+        n = uuid.uuid4().hex[:8]
+        return {"awb": "DEMO" + n, "reason_code": "CUSTOMER_NOT_REACHABLE",
+                "brand": "Simulated demo",
+                "customer": {"name": "Test", "phone": n, "preferred_language": "en"},
+                "address": {"line1": "12 MG Road", "city": "Bengaluru"}}
+    return {}
+
+async def _demo_write(self, *args, **kwargs):
+    if not self.demo:
+        return await _write(self, *args, **kwargs)
+    return {"ok": True, "simulated": True}
+
+TMS.__init__, TMS.call, TMS.write = _demo_init, _demo_call, _demo_write

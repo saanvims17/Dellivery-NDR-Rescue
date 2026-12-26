@@ -1,6 +1,193 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:15px system-ui;margin:0 auto;max-width:900px;padding:12px;color:#14231f;background:#f3f7f6}button,input,select{font:inherit;padding:8px}div.m{background:#fff;padding:8px 12px;margin:6px 0;border-radius:8px;width:fit-content;max-width:80%}div.customer{margin-left:auto;background:#cfeadd}#rows button{display:block;width:100%;text-align:left}</style><title>Delivery chat</title><h3>Your delivery</h3><div id="log"></div><input id="t" aria-label="Message" placeholder="Type a reply"> <button id="s">Send</button>
-<script>const $=i=>document.getElementById(i);const el=(t,x,c)=>{const e=document.createElement(t);e.textContent=x;e.className=c||"";return e};const bubbles=a=>$("log").replaceChildren(...a.map(m=>el("div",m.who=="desk"?"Desk: "+m.text:m.text,"m "+m.who)));
-const u="/api/chat/"+new URLSearchParams(location.search).get("c");
-const load=async()=>bubbles(await(await fetch(u)).json());
-$("s").onclick=async()=>{const text=$("t").value.trim();if(!text)return;$("t").value="";await fetch(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text})});load()};
-$("t").onkeydown=e=>{if(e.key=="Enter")$("s").click()};load();setInterval(load,3000)</script>
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet"
+    href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Noto+Sans:wght@400;500;600&display=swap">
+<style>
+    :root {
+        --ink: #0d2b33;
+        --teal: #11695f;
+        --bg: #e9eff0;
+        --card: #fff;
+        --line: #dbe4e6;
+        --mute: #64797f;
+        --amber: #a85d00;
+        --mint: #d8f1e7
+    }
+
+    * {
+        box-sizing: border-box
+    }
+
+    [hidden] {
+        display: none !important
+    }
+
+    body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font: 14px/1.5 'Noto Sans', system-ui, sans-serif
+    }
+
+    h1,
+    h2,
+    .num {
+        font-family: 'Bricolage Grotesque', system-ui, sans-serif;
+        margin: 0
+    }
+
+    h1 {
+        font-size: 20px
+    }
+
+    h2 {
+        font-size: 16px
+    }
+
+    button,
+    input,
+    select {
+        font: inherit;
+        color: inherit;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 9px 14px;
+        background: var(--card)
+    }
+
+    button {
+        cursor: pointer;
+        font-weight: 500
+    }
+
+    button:hover {
+        border-color: var(--teal)
+    }
+
+    button.primary {
+        background: var(--teal);
+        border-color: var(--teal);
+        color: #fff
+    }
+
+    :focus-visible {
+        outline: 3px solid #e39a2d;
+        outline-offset: 1px
+    }
+
+    header {
+        background: var(--ink);
+        color: #fff;
+        padding: 14px 22px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center
+    }
+
+    .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 14px
+    }
+
+    .log {
+        flex: 1;
+        overflow: auto;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        background: #f4f8f8
+    }
+
+    .m {
+        max-width: 80%;
+        padding: 10px 14px;
+        border-radius: 16px 16px 16px 4px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        align-self: flex-start;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere
+    }
+
+    .m.customer {
+        align-self: flex-end;
+        background: var(--mint);
+        border-color: #b9e2d1;
+        border-radius: 16px 16px 4px 16px
+    }
+
+    .m.desk {
+        background: #fff3dc
+    }
+
+    .bar {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+        padding: 12px;
+        border-top: 1px solid var(--line)
+    }
+
+    .bar input {
+        flex: 1;
+        min-width: 120px
+    }
+</style>
+<script>
+    const $ = i => document.getElementById(i);
+    const el = (t, x, c) => { const e = document.createElement(t); if (x != null) e.textContent = x; if (c) e.className = c; return e };
+    function bubbles(a) {
+        const l = $("log"), k = JSON.stringify(a); if (l.dataset.k === k) return; l.dataset.k = k;
+        l.replaceChildren(...a.map(m => el("div", (m.who == "desk" ? "Desk: " : "") + m.text, "m " + m.who))); l.scrollTop = l.scrollHeight
+    }
+</script>
+<title>Your delivery</title>
+<style>
+    .phone {
+        max-width: 430px;
+        margin: 0 auto;
+        height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        background: var(--card)
+    }
+
+    header small {
+        display: block;
+        opacity: .75
+    }
+
+    .quick {
+        display: flex;
+        gap: 8px;
+        overflow-x: auto;
+        padding: 10px 12px
+    }
+
+    .quick button {
+        white-space: nowrap;
+        border-radius: 99px
+    }
+</style>
+<div class="phone">
+    <header>
+        <div>
+            <h1>Your delivery</h1><small>Reply in English, Hinglish, Hindi or Tamil</small>
+        </div>
+    </header>
+    <div id="log" class="log" aria-live="polite"></div>
+    <div class="quick" id="quick"></div>
+    <form id="f" class="bar"><input id="t" aria-label="Message" placeholder="Type a message" autocomplete="off"><button
+            class="primary">Send</button></form>
+</div>
+<script>
+    const u = "/api/chat/" + encodeURIComponent(new URLSearchParams(location.search).get("c"));
+    const load = async () => { const r = await fetch(u); if (r.ok) bubbles(await r.json()) };
+    const send = async text => { if (!text.trim()) return; await fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }); load() };
+    $("quick").append(...["Tomorrow evening", "Pay online", "Yes", "No", "STOP"].map(q => { const b = el("button", q); b.onclick = () => send(q); return b }));
+    $("f").onsubmit = e => { e.preventDefault(); send($("t").value); $("t").value = "" }; load(); setInterval(load, 3000);
+</script>
