@@ -19,3 +19,10 @@ venv/
 __pycache__/
 .DS_Store
 *.pyc
+
+venv/
+.venv/
+*.zip
+*.db
+.env
+1797841775583-dellivery_pack_v1.1/

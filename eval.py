@@ -9,7 +9,8 @@ async def main():
         x = json.loads(line); g = x["gold"]; a = g["action"]
         c = dict(awb="x", brand=x["brand"], city=x["city"], lang=0, status="open", pending=None, timeline=[])
         for t in x["customer_turns"]: await handle(c, t, Fake())
-        act, b = c.get("outcome", (None, {}))
+        o = c.get("outcome") or (None, {})
+        act, b = (o["action"], o["body"]) if isinstance(o, dict) else o
         if a == "reattempt": ok = act == a and b["slot"] == g["slot"] and b["date"] == str(next_date(g["day_offset"]))
         elif a == "address_update": ok = act == "address" and all(b[k] == g[k] for k in ("line1", "landmark", "pincode"))
         elif a == "prepaid": ok = act == "payment-mode"

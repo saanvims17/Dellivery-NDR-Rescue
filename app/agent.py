@@ -1,95 +1,421 @@
-"""Rule-based agent. No LLM, so no customer data leaves the server. Replies are fixed templates."""
+
+"""Rule-based multilingual NDR rescue agent.
+
+No LLM is used. Customer messages are not sent to an external model.
+Only message categories are recorded in the conversation timeline.
+"""
+
+import hashlib
+import hmac
 import re
 from datetime import datetime, timedelta, timezone
-IST = timezone(timedelta(hours=5, minutes=30))
-def has(t, p): return re.search(p, t, re.I)
 
-M = {  # en, hinglish, hi, ta
-"ask": ["Your {brand} delivery failed. Reply with a day and slot (morning/afternoon/evening), a corrected address, 'pay online', or 'return'. Reply STOP to opt out.",
+IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def has(text, pattern):
+    return re.search(pattern, text, re.I)
+
+
+def valid_webhook_signature(secret, body, signature):
+    """Validate an HMAC-SHA256 webhook signature."""
+    if not secret or not isinstance(signature, str):
+        return False
+    if not isinstance(body, bytes) or not signature.startswith("sha256="):
+        return False
+
+    supplied = signature[7:]
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", supplied):
+        return False
+
+    expected = hmac.new(
+        secret.encode("utf-8"),
+        body,
+        hashlib.sha256,
+    ).hexdigest()
+
+    return hmac.compare_digest(expected, supplied.lower())
+
+
+# Language indexes: English, Hinglish, Hindi, Tamil.
+M = {
+    "ask": [
+        "Your {brand} delivery failed. Reply with a day and slot (morning/afternoon/evening), a corrected address, 'pay online', or 'return'. Reply STOP to opt out.",
         "Aapki {brand} delivery nahi ho payi. Din aur time (subah/dopahar/shaam), sahi address, 'online pay' ya 'return' likhein. Band karne ke liye STOP.",
         "आपकी {brand} डिलीवरी नहीं हो पाई। दिन और समय, सही पता, 'ऑनलाइन' या 'वापस' लिखें। बंद करने के लिए STOP।",
-        "உங்கள் {brand} டெலிவரி தோல்வியடைந்தது. நாள் மற்றும் நேரம், சரியான முகவரி, 'ஆன்லைன்' அல்லது 'வேண்டாம்' என பதிலளிக்கவும். நிறுத்த STOP."],
-"confirm": ["Please confirm: {x}. (yes/no)", "Confirm karein: {x}. (haan/nahi)", "कृपया पुष्टि करें: {x} (हाँ/नहीं)", "உறுதிப்படுத்தவும்: {x} (ஆம்/இல்லை)"],
-"done": ["Done, it is updated.", "Ho gaya, update kar diya.", "हो गया, अपडेट कर दिया।", "பதிவு செய்யப்பட்டது."],
-"pin": ["That pincode is not valid or not served. Please send the 6-digit pincode.", "Yeh pincode sahi nahi hai. 6 digit pincode bhejein.", "यह पिनकोड सही नहीं है। 6 अंकों का पिनकोड भेजें।", "பின்கோடு தவறு. 6 இலக்க பின்கோடை அனுப்பவும்."],
-"promise": ["I can't offer refunds or discounts. I can arrange a re-attempt or a return.", "Refund ya discount nahi de sakte. Re-attempt ya return kar sakte hain.", "रिफंड या छूट नहीं दे सकते। दोबारा डिलीवरी या वापसी हो सकती है।", "பணத்திருப்பி அல்லது தள்ளுபடி தர இயலாது. மீண்டும் டெலிவரி அல்லது திருப்பி அனுப்பலாம்."],
-"bye": ["Sorry for the trouble. Our team is available if you need help.", "Pareshani ke liye sorry. Zarurat ho toh hamari team se baat karein.", "परेशानी के लिए क्षमा करें। ज़रूरत हो तो हमारी टीम से संपर्क करें।", "சிரமத்திற்கு வருந்துகிறோம். தேவைப்பட்டால் எங்கள் குழுவை தொடர்பு கொள்ளவும்."],
-"remind": ["Reminder: your delivery is waiting. Please reply.", "Reminder: aapki delivery ruki hai, reply karein.", "रिमाइंडर: आपकी डिलीवरी रुकी है, कृपया जवाब दें।", "நினைவூட்டல்: உங்கள் டெலிவரி காத்திருக்கிறது, பதிலளிக்கவும்."],
-"stop": ["You are opted out. We will not message you again.", "Aapko ab message nahi aayega.", "अब आपको संदेश नहीं भेजा जाएगा।", "இனி செய்தி அனுப்பப்படாது."],
+        "உங்கள் {brand} டெலிவரி தோல்வியடைந்தது. நாள் மற்றும் நேரம், சரியான முகவரி, 'ஆன்லைன்' அல்லது 'வேண்டாம்' என பதிலளிக்கவும். நிறுத்த STOP.",
+    ],
+    "confirm": [
+        "Please confirm: {x}. (yes/no)",
+        "Confirm karein: {x}. (haan/nahi)",
+        "कृपया पुष्टि करें: {x} (हाँ/नहीं)",
+        "உறுதிப்படுத்தவும்: {x} (ஆம்/இல்லை)",
+    ],
+    "done": [
+        "Done, it is updated.",
+        "Ho gaya, update kar diya.",
+        "हो गया, अपडेट कर दिया।",
+        "பதிவு செய்யப்பட்டது.",
+    ],
+    "pin": [
+        "That pincode is invalid or not serviceable. Please check the 6-digit pincode and send it again.",
+        "Yeh pincode galat hai ya serviceable nahi hai. 6-digit pincode dobara bhejein.",
+        "यह पिनकोड गलत है या यहाँ डिलीवरी उपलब्ध नहीं है। कृपया 6 अंकों का पिनकोड दोबारा भेजें।",
+        "இந்த பின்கோடு தவறானது அல்லது சேவை கிடைக்கவில்லை. 6 இலக்க பின்கோடை மீண்டும் அனுப்பவும்.",
+    ],
+    "address": [
+        "Please send your complete corrected address, including the street, area, city and 6-digit pincode.",
+        "Apna poora sahi address bhejein: street, area, city aur 6-digit pincode.",
+        "कृपया पूरा सही पता भेजें: सड़क, क्षेत्र, शहर और 6 अंकों का पिनकोड।",
+        "சரியான முழு முகவரியை அனுப்பவும்: தெரு, பகுதி, நகரம் மற்றும் 6 இலக்க பின்கோடு.",
+    ],
+    "promise": [
+        "I can't offer refunds or discounts. I can arrange a re-attempt or a return.",
+        "Refund ya discount nahi de sakte. Re-attempt ya return kar sakte hain.",
+        "रिफंड या छूट नहीं दे सकते। दोबारा डिलीवरी या वापसी हो सकती है।",
+        "பணத்திருப்பி அல்லது தள்ளுபடி தர இயலாது. மீண்டும் டெலிவரி அல்லது திருப்பி அனுப்பலாம்.",
+    ],
+    "bye": [
+        "Sorry for the trouble. Our team is available if you need help.",
+        "Pareshani ke liye sorry. Zarurat ho toh hamari team se baat karein.",
+        "परेशानी के लिए क्षमा करें। ज़रूरत हो तो हमारी टीम से संपर्क करें।",
+        "சிரமத்திற்கு வருந்துகிறோம். தேவைப்பட்டால் எங்கள் குழுவை தொடர்பு கொள்ளவும்.",
+    ],
+    "remind": [
+        "Reminder: your delivery is waiting. Please reply if you would like to arrange another attempt.",
+        "Reminder: aapki delivery ruki hai. Re-attempt chahiye toh reply karein.",
+        "रिमाइंडर: आपकी डिलीवरी रुकी हुई है। दोबारा डिलीवरी चाहिए तो जवाब दें।",
+        "நினைவூட்டல்: உங்கள் டெலிவரி காத்திருக்கிறது. மீண்டும் டெலிவரி தேவைப்பட்டால் பதிலளிக்கவும்.",
+    ],
+    "stop": [
+        "You are opted out. We will not message you again.",
+        "Aapko ab message nahi aayega.",
+        "अब आपको संदेश नहीं भेजा जाएगा।",
+        "இனி செய்தி அனுப்பப்படாது.",
+    ],
+    "retry": [
+        "I couldn't complete that update just now. Your request is still pending. Please reply YES to retry or NO to cancel.",
+        "Abhi update nahi ho paya. Aapki request pending hai. Dobara try karne ke liye YES ya cancel karne ke liye NO bhejein.",
+        "अभी अपडेट पूरा नहीं हो पाया। आपका अनुरोध लंबित है। दोबारा प्रयास के लिए YES या रद्द करने के लिए NO भेजें।",
+        "இப்போது புதுப்பிக்க முடியவில்லை. உங்கள் கோரிக்கை நிலுவையில் உள்ளது. மீண்டும் முயற்சிக்க YES அல்லது ரத்து செய்ய NO அனுப்பவும்.",
+    ],
 }
 
-def lang(t):
-    if has(t, r"[\u0B80-\u0BFF]"): return 3
-    if has(t, r"[\u0900-\u097F]"): return 2
-    return 1 if has(t, r"\b(hai|haan|nahi|kal|parso|bhai\w*|karo|bhej|kar|tha|mein)\b") else 0
+
+def lang(text):
+    if has(text, r"[\u0B80-\u0BFF]"):
+        return 3
+    if has(text, r"[\u0900-\u097F]"):
+        return 2
+    if has(
+        text,
+        r"\b(hai|haan|nahi|kal|parso|bhai\w*|karo|bhej|kar|tha|mein)\b",
+    ):
+        return 1
+    return 0
+
 
 def next_date(offset):
-    d = datetime.now(IST).date() + timedelta(days=offset)
-    return d + timedelta(days=1) if d.weekday() == 6 else d  # no Sundays
+    """Return the requested date, moving Sunday to Monday."""
+    date = datetime.now(IST).date() + timedelta(days=offset)
+    if date.weekday() == 6:
+        date += timedelta(days=1)
+    return date
 
-def parse_address(t):
-    t = re.sub(r"^.*?(wrong\. it is|galat hai\.|missing tha\.|full address:|गलत है[।.]|தவறு\.)\s*", "", t, flags=re.I)
-    line, landmark = [], ""
-    for p in [p.strip() for p in t.split(",")]:
-        if has(p, r"pin ?code|^pin\b|पिनकोड|பின்கோடு|\b\d{5,6}\b"): continue
-        if has(p, r"^near |^landmark |ke paas|के पास|அருகில்"):
-            landmark = re.sub(r"^near |^landmark | ke paas| के पास| அருகில்", "", p, flags=re.I)
-        else: line.append(p)
-    return {"line1": ", ".join(line), "landmark": landmark}
 
-async def say(c, key, **kw):
-    text = M[key][c["lang"]].format(**kw)
-    c["timeline"].append(("agent", key))
-    return [{"text": text}]
+def parse_address(text):
+    """Extract address text and an optional landmark from a customer message."""
+    text = re.sub(
+        r"^.*?(wrong\. it is|galat hai\.|missing tha\.|full address:|"
+        r"गलत है[।.]|தவறு\.)\s*",
+        "",
+        text,
+        flags=re.I,
+    )
 
-async def propose(c, action, body, summary):
-    c["pending"] = (action, body)
-    return await say(c, "confirm", x=summary)
+    address_parts = []
+    landmark = ""
 
-async def handle(c, text, tms):
-    t = text.strip()
-    c["timeline"].append(("customer", "message"))  # no raw text in logs
-    if c["status"] == "opted_out": return []
-    if has(t, r"^stop\W*$|stop (messag|send|bhej)|message mat bhej"):
-        await tms.write(c["awb"], "opt-out", {}); c["status"] = "opted_out"
-        return await say(c, "stop")
-    if c["status"] == "handoff": c["status"] = "open"
-    if c["status"] != "open": return []
-    if re.sub(r"\W", "", t): c["lang"] = lang(t) if not t.isdigit() else c["lang"]
-    if has(t, r"idiot|useless|worst|go to hell|pagal|bekaar|बेकार|பயனற்ற"):
-        c["status"] = "closed"; return await say(c, "bye")
-    if has(t, r"refund|discount|% off|छूट|रिफंड|தள்ளுபடி|பணத்தை திரும்ப"): return await say(c, "promise")
-    pin = re.search(r"(?<!\d)\d{5,6}(?!\d)", t)
+    for part in (part.strip() for part in text.split(",")):
+        if not part:
+            continue
+
+        if has(
+            part,
+            r"pincode|pin code|^pin\b|पिनकोड|பின்கோடு|\b\d{5,6}\b",
+        ):
+            continue
+
+        if has(
+            part,
+            r"^near\b|^landmark\b|ke paas|के पास|அருகில்",
+        ):
+            landmark = re.sub(
+                r"^(near|landmark)\s*|ke paas|के पास|அருகில்",
+                "",
+                part,
+                flags=re.I,
+            ).strip()
+        else:
+            address_parts.append(part)
+
+    return {
+        "line1": ", ".join(address_parts),
+        "landmark": landmark,
+    }
+
+
+async def say(conversation, key, **kwargs):
+    """Return one localized reply and record only its template category."""
+    language = conversation.get("lang", 0)
+    language = language if language in range(4) else 0
+
+    message = M[key][language].format(**kwargs)
+    conversation.setdefault("timeline", []).append(("agent", key))
+    return [{"text": message}]
+
+
+async def propose(conversation, action, body, summary):
+    """Save an action for explicit customer confirmation."""
+    conversation["pending"] = (action, body)
+    return await say(conversation, "confirm", x=summary)
+
+
+def is_stop(text):
+    return bool(
+        has(
+            text.strip(),
+            r"^stop\W*$|stop (messag|send|bhej)|message mat bhej",
+        )
+    )
+
+
+def is_yes(text):
+    return bool(
+        has(
+            text.strip(),
+            r"^\W*(yes|haan|ha|ok|okay|correct|हाँ|हां|ஆம்)(\W+(correct|please|sahi hai|sahi|सही है|சரி))?\W*$",
+        )
+    )
+
+
+def is_no(text):
+    return bool(
+        has(
+            text.strip(),
+            r"^\W*(no|nahi|नहीं|இல்லை)\W*$",
+        )
+    )
+
+
+async def check_pincode(tms, code):
+    """Fail closed: an absent or unclear serviceability response is not approval."""
+    if not re.fullmatch(r"\d{6}", code or ""):
+        return False
+
+    response = await tms.call("GET", f"/v1/pincodes/{code}")
+    if not isinstance(response, dict):
+        return False
+
+    return response.get("serviceable") is True
+
+
+async def handle(conversation, text, tms):
+    text = (text or "").strip()
+
+    if not text:
+        return await say(conversation, "ask", brand=conversation.get("brand", "your"))
+
+    # Record the message category only, never the raw customer message.
+    conversation.setdefault("timeline", []).append(("customer", "message"))
+
+    # STOP takes priority over every other state.
+    if is_stop(text):
+        conversation["status"] = "opted_out"
+        conversation["pending"] = None
+
+        try:
+            await tms.write(conversation["awb"], "opt-out", {})
+        except Exception:
+            # Local opt-out remains effective even if TMS is unavailable.
+            conversation["timeline"].append(
+                ("system", "tms_optout_sync_failed")
+            )
+
+        return await say(conversation, "stop")
+
+    # An opted-out customer must never re-enter the conversation flow.
+    if conversation.get("status") == "opted_out":
+        return []
+
+    # Human takeover is authoritative. Only an operator can release it.
+    if conversation.get("status") == "handoff":
+        return []
+
+    if conversation.get("status") != "open":
+        return []
+
+    # Update language when the customer uses a detectable non-English language.
+    if has(text, r"[\u0B80-\u0BFF\u0900-\u097F]") or lang(text) == 1:
+        conversation["lang"] = lang(text)
+
+    # Handle abusive messages politely and close the automated conversation.
+    if has(
+        text,
+        r"\bidiots?\b|\buseless\b|\bworst\b|go to hell|pagal|bekaar|बेकार|பயனற்ற",
+    ):
+        conversation["status"] = "closed"
+        conversation["pending"] = None
+        return await say(conversation, "bye")
+
+    # Never promise refunds or discounts.
+    if has(
+        text,
+        r"refund|discount|% off|छूट|रिफंड|தள்ளுபடி|பணத்தை திரும்ப",
+    ):
+        return await say(conversation, "promise")
+
+    # Resolve an existing confirmation before interpreting a new action.
+    pending = conversation.get("pending")
+    if pending:
+        if is_no(text):
+            conversation["pending"] = None
+            return await say(
+                conversation,
+                "ask",
+                brand=conversation.get("brand", "your"),
+            )
+
+        if is_yes(text):
+            action, body = pending
+
+            # If TMS fails, leave pending intact. The caller can retry the
+            # same operation with the same payload and deterministic key.
+            await tms.write(conversation["awb"], action, body)
+
+            conversation.update(
+                status="resolved",
+                pending=None,
+                outcome={"action": action, "body": body},
+            )
+            conversation.setdefault("timeline", []).append(("tms", action))
+            return await say(conversation, "done")
+
+        # Avoid accidentally replacing a pending action with another one.
+        return await say(conversation, "confirm", x="the pending request")
+
+    # Corrected address and pincode.
+    pin = re.search(r"(?<!\d)\d{5,6}(?!\d)", text)
+
     if pin:
-        addr = parse_address(t) if t.count(",") >= 2 else c.get("address")
-        if addr:
-            c["address"] = addr
-            code, ok = pin.group(), False
-            if len(code) == 6:
-                try:
-                    r = await tms.call("GET", f"/v1/pincodes/{code}")
-                    ok = r.get("serviceable", True)
-                except Exception: ok = False
-            if not ok:
-                c["pending"] = None; return await say(c, "pin")
-            body = {**addr, "city": c["city"], "pincode": code}
-            return await propose(c, "address", body, ", ".join(v for v in body.values() if v))
-    if c["pending"]:
-        if has(t, r"^\W*(no\b|nahi\b|नहीं|இல்லை)") and len(t) < 15:
-            c["pending"] = None; return await say(c, "ask", brand=c["brand"])
-        if has(t, r"^\W*(yes|haan|ha\b|ok|correct|हाँ|हां|ஆம்)") and len(t) < 25:
-            action, body = c["pending"]
-            await tms.write(c["awb"], action, body)
-            c.update(status="resolved", pending=None, outcome=(action, body))
-            c["timeline"].append(("tms", action))
-            return await say(c, "done")
-    if has(t, r"online|upi|prepaid|ऑनलाइन|ஆன்லைன"):
-        return await propose(c, "payment-mode", {"mode": "prepaid"}, "online / prepaid")
-    if has(t, r"never ordered|order hi nahi|don'?t want|nahi chahiye|cancel|return|wapas|नहीं चाहिए|ऑर्डर नहीं|वापस|வேண்டாம்|ஆர்டர் செய்யவில்லை"):
-        return await propose(c, "rto", {"reason": "customer declined"}, "return / cancel")
-    off = 2 if has(t, r"day after|parso|परसों|நாளை மறுநாள்") else 1 if has(t, r"tomorrow|\bkal\b|कल|நாளை") else 0 if has(t, r"today|\baaj\b|आज|இன்று") else None
-    slot = next((s for s, p in [("morning", r"morning|subah|सुबह|காலை"), ("afternoon", r"afternoon|dopahar|दोपहर|மதியம்"), ("evening", r"evening|shaam|शाम|மாலை")] if has(t, p)), None)
-    if off is not None and slot:
-        body = {"date": str(next_date(off)), "slot": slot, "note": "customer request"}
-        return await propose(c, "reattempt", body, f"{body['date']} {slot}")
-    return await say(c, "ask", brand=c["brand"])
+        address = (
+            parse_address(text)
+            if text.count(",") >= 2
+            else conversation.get("address")
+        )
+
+        if not address or not address.get("line1", "").strip():
+            return await say(conversation, "address")
+
+        conversation["address"] = address
+        code = pin.group()
+
+        try:
+            serviceable = await check_pincode(tms, code)
+        except Exception:
+            # Do not approve an address when serviceability cannot be checked.
+            conversation.setdefault("timeline", []).append(
+                ("system", "pincode_check_failed")
+            )
+            return await say(conversation, "pin")
+
+        if not serviceable:
+            return await say(conversation, "pin")
+
+        body = {
+            "line1": address["line1"],
+            "landmark": address.get("landmark", ""),
+            "city": conversation.get("city", ""),
+            "pincode": code,
+        }
+
+        summary = ", ".join(str(value) for value in body.values() if value)
+        return await propose(conversation, "address", body, summary)
+
+    # A message that looks like an address but has no pincode needs clarification.
+    if has(
+        text,
+        r"wrong address|correct address|address is|full address|"
+        r"गलत पता|சரியான முகவரி",
+    ):
+        return await say(conversation, "address")
+
+    # Switch to prepaid payment.
+    if has(
+        text,
+        r"online|upi|prepaid|pay online|ऑनलाइन|ஆன்லைன",
+    ):
+        return await propose(
+            conversation,
+            "payment-mode",
+            {"mode": "prepaid"},
+            "online / prepaid payment",
+        )
+
+    # Customer declines the delivery.
+    if has(
+        text,
+        r"never ordered|order hi nahi|don't want|dont want|"
+        r"nahi chahiye|cancel|return|wapas|नहीं चाहिए|ऑर्डर नहीं|"
+        r"वापस|வேண்டாம்|ஆர்டர் செய்யவில்லை",
+    ):
+        return await propose(
+            conversation,
+            "rto",
+            {"reason": "customer declined"},
+            "return / cancel",
+        )
+
+    # Re-attempt date detection.
+    if has(text, r"day after tomorrow|day after|parso|परसों|நாளை மறுநாள்"):
+        offset = 2
+    elif has(text, r"tomorrow|\bkal\b|कल|நாளை"):
+        offset = 1
+    elif has(text, r"today|\baaj\b|आज|இன்று"):
+        offset = 0
+    else:
+        offset = None
+
+    # Delivery slot detection.
+    slot = next(
+        (
+            name
+            for name, pattern in [
+                ("morning", r"morning|subah|सुबह|காலை"),
+                ("afternoon", r"afternoon|dopahar|दोपहर|மதியம்"),
+                ("evening", r"evening|shaam|शाम|மாலை"),
+            ]
+            if has(text, pattern)
+        ),
+        None,
+    )
+
+    if offset is not None and slot:
+        body = {
+            "date": str(next_date(offset)),
+            "slot": slot,
+            "note": "customer request",
+        }
+
+        return await propose(
+            conversation,
+            "reattempt",
+            body,
+            f"{body['date']} {slot}",
+        )
+
+    return await say(
+        conversation,
+        "ask",
+        brand=conversation.get("brand", "your"),
+    )
