@@ -72,3 +72,26 @@ def test_eval_message_contract_waits_for_receive(monkeypatch):
     result = asyncio.run(main.eval_message("conversation-1", Msg(text="YES")))
     assert called == [("conversation-1", "YES")]
     assert result == {"messages": [{"text": "Confirmed"}]}
+
+
+def test_awb_lookup_falls_back_to_documented_shipment_resource():
+    calls = []
+
+    class FakeTMS:
+        async def call(self, method, path, body=None, idem=None):
+            calls.append((method, path))
+            return {}
+
+        async def get_shipments(self, awb):
+            calls.append(("GET_SHIPMENT", awb))
+            return {
+                "awb": awb,
+                "ndr": {"reason_code": "ADDRESS_ISSUE"},
+            }
+
+    event = asyncio.run(main.fetch_ndr_event(FakeTMS(), "AWB-2"))
+    assert event["reason_code"] == "ADDRESS_ISSUE"
+    assert calls == [
+        ("GET", "/v1/ndr?awb=AWB-2"),
+        ("GET_SHIPMENT", "AWB-2"),
+    ]
