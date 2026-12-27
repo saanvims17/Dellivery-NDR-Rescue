@@ -8,6 +8,12 @@ The project combines a FastAPI service, a guarded conversational agent, a TMS ad
 
 **Project status:** tested prototype. The repository includes automated tests and a pilot-pack evaluation. Live provider delivery and all TMS write actions still require controlled sandbox verification; this README does not claim production readiness.
 
+## Live demo
+
+**Hosted application:** https://dellivery-ndr-rescue-demo.onrender.com
+
+The application is deployed on Render. The live service exposes the operations console at the root URL; access to protected operations features may require the configured operator password. This hosted demo should be treated as a prototype, not a production service. Twilio WhatsApp Sandbox demonstrations use joined test numbers only.
+
 ---
 
 ## 1. Problem
