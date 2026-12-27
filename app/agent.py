@@ -483,8 +483,8 @@ async def say(conversation, key, **kwargs):
         # greeting that hides why the customer was contacted.
         greeting = opening(conversation, conversation.get("brand") or "your")
         menu = (
-            "\\n\\nPrefer another language? / दूसरी भाषा चुनें / "
-            "ಬೇರೆ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ / வேறு மொழியைத் தேர்ந்தெடுக்கவும்:\\n"
+            "\n\nPrefer another language? / दूसरी भाषा चुनें / "
+            "ಬೇರೆ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ / வேறு மொழியைத் தேர்ந்தெடுக்கவும்:\n"
             "1 English  ·  2 Hinglish  ·  3 हिंदी  ·  4 ಕನ್ನಡ  ·  5 தமிழ்"
         )
         return [{"text": greeting + menu}]
