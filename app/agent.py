@@ -113,6 +113,7 @@ M = {
         "Yeh date available nahi hai. Agle 3 din mein Sunday ke alawa koi date chunein.",
         "यह तारीख उपलब्ध नहीं है। अगले 3 दिनों में रविवार के अलावा कोई तारीख चुनें।",
         "அந்த தேதி கிடைக்கவில்லை. ஞாயிற்றுக்கிழமை தவிர அடுத்த 3 நாட்களில் ஒரு தேதியைத் தேர்ந்தெடுக்கவும்.",
+        "ಆ ದಿನ ಲಭ್ಯವಿಲ್ಲ. ಮುಂದಿನ 3 ದಿನಗಳಲ್ಲಿ (ಭಾನುವಾರ ಬಿಟ್ಟು) ಒಂದು ದಿನ ಆರಿಸಿ.",
     ],
     "retry": [
         "I couldn't complete that update just now. Your request is still pending. Please reply YES to retry or NO to cancel.",
