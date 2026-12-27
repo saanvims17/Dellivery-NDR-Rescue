@@ -128,3 +128,37 @@ def test_conversation_key_falls_back_to_runtime_tms_key(monkeypatch):
     monkeypatch.setenv("TMS_KEY", "runtime-sandbox-key")
 
     assert main.get_conversation_key("missing-conversation") == "runtime-sandbox-key"
+
+
+def test_customer_chat_requires_capability_token(monkeypatch):
+    from fastapi import HTTPException
+    monkeypatch.setattr(main, "PHONE_HASH_SECRET", "test-secret")
+    token = main.chat_token("conversation-1")
+    main.require_chat_access("conversation-1", token)
+    for supplied in ("", "wrong-token"):
+        try:
+            main.require_chat_access("conversation-1", supplied)
+        except HTTPException as exc:
+            assert exc.status_code == 404
+        else:
+            raise AssertionError("invalid customer chat capability was accepted")
+
+
+def test_ops_authentication_rate_limits_failed_attempts(monkeypatch):
+    from fastapi import HTTPException
+    from starlette.requests import Request
+    monkeypatch.setattr(main, "OPS", "correct-password")
+    monkeypatch.setattr(main, "_OPS_FAILURES", {})
+    scope = {"type": "http", "client": ("127.0.0.1", 1234), "headers": []}
+    request = Request(scope)
+    for _ in range(10):
+        try:
+            main.ops("wrong-password", request)
+        except HTTPException as exc:
+            assert exc.status_code == 401
+    try:
+        main.ops("wrong-password", request)
+    except HTTPException as exc:
+        assert exc.status_code == 429
+    else:
+        raise AssertionError("operations authentication was not throttled")
