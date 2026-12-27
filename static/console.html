@@ -437,7 +437,7 @@
         if (!id) return; const want = id, c = await api("/api/ops/" + id); if (want != id) return;
         $("empty").hidden = true; $("log").hidden = $("actions").hidden = $("link").hidden = false; $("h").textContent = c.awb + ", " + name(c.status); $("link").href = "/chat?c=" + id; bubbles(c.chat);
         const human = c.status == "human"; $("canned").hidden = !human;
-        $("activity").replaceChildren(el("h2", "Activity"), ...(c.timeline || []).slice(-12).reverse().map(t => el("p", (Array.isArray(t) ? t : [t.actor || t.who, t.event || t.what || t.type]).filter(Boolean).join(": ").replaceAll("_", " ")))); $("take").hidden = human; $("rel").hidden = !human; $("t").disabled = $("send").disabled = !human; $("t").placeholder = human ? "Reply as the desk" : "Take over to reply"; $("take").disabled = c.status == "opted_out";
+        $("activity").replaceChildren(el("h2", "Activity"), ...(c.timeline || []).slice(-12).reverse().map(t => el("p", (Array.isArray(t) ? t : [t.category || t.actor || t.who, t.detail || t.event || t.what || t.type]).filter(Boolean).join(": ").replaceAll("_", " ")))); $("take").hidden = human; $("rel").hidden = !human; $("t").disabled = $("send").disabled = !human; $("t").placeholder = human ? "Reply as the desk" : "Take over to reply"; $("take").disabled = c.status == "opted_out";
         const wrote = c.status == "resolved" || (c.timeline || []).some(t => JSON.stringify(t).includes('"tms"'));
         $("route").replaceChildren(...[["Delivery failed", true], ["Customer contacted", c.chat.length > 0], ["Customer replied", c.chat.some(x => x.who == "customer")], ["Outcome saved", wrote || c.status == "opted_out"]].map(([s, d]) => el("li", s, d ? "done" : "")))
     }
