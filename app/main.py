@@ -401,7 +401,16 @@ def recipient_for(event) -> str | None:
 
 
 async def push(conversation: dict, texts: list[str]) -> str:
-    """Send a late reply over WhatsApp."""
+    """Send a late reply over WhatsApp, unless the recipient opted out."""
+    phone_hash = conversation.get("phone")
+    if conversation.get("status") == "opted_out" or (
+        phone_hash and db.execute(
+            "SELECT 1 FROM optout WHERE phone = ?",
+            (phone_hash,),
+        ).fetchone()
+    ):
+        return "skipped_opted_out"
+
     to = decrypt_phone(conversation.get("phone_ciphertext"), PHONE_HASH_SECRET)
     if not to:
         return "web_only"
@@ -1033,8 +1042,14 @@ async def _send_initial(conversation: dict, recipient: str) -> str:
 
     cid = conversation["id"]
 
-    if conversation.get("status") == "opted_out":
-        return "skipped: this number sent STOP (delete ndr.db to reset)"
+    phone_hash = conversation.get("phone")
+    if conversation.get("status") == "opted_out" or (
+        phone_hash and db.execute(
+            "SELECT 1 FROM optout WHERE phone = ?",
+            (phone_hash,),
+        ).fetchone()
+    ):
+        return "skipped_opted_out"
 
     if not normalize_phone(recipient):
         return "skipped: set DEMO_CUSTOMER_PHONE"
@@ -1216,6 +1231,56 @@ async def twilio_whatsapp(request: Request):
             twiml(["We couldn't identify this delivery. Please contact the seller for help."]),
             media_type="application/xml",
         )
+
+    # STOP is global for this WhatsApp sender, not scoped to one AWB.
+    # Persist it even when no active conversation can be found.
+    if is_stop(message):
+        ensure_twilio_response_column()
+        try:
+            db.execute(
+                """
+                INSERT INTO twilio_messages (sid, conversation_id, received_at, response)
+                VALUES (?, '', ?, NULL)
+                """,
+                (message_sid, time.time()),
+            )
+        except sqlite3.IntegrityError:
+            row = db.execute(
+                "SELECT response FROM twilio_messages WHERE sid = ?",
+                (message_sid,),
+            ).fetchone()
+            if row and row[0]:
+                return Response(row[0], media_type="application/xml")
+            raise HTTPException(status_code=503, detail="Inbound message is still processing")
+
+        db.execute(
+            "INSERT OR IGNORE INTO optout (phone) VALUES (?)",
+            (sender_hash,),
+        )
+        for row in db.execute(
+            "SELECT id, data FROM conv ORDER BY rowid DESC"
+        ).fetchall():
+            try:
+                saved = _decode_conversation(row[1])
+            except (TypeError, ValueError, HTTPException):
+                continue
+            if saved.get("phone") != sender_hash:
+                continue
+            if saved.get("status") != "opted_out" or saved.get("pending") is not None:
+                saved["status"] = "opted_out"
+                saved["pending"] = None
+                saved["resolved_at"] = saved.get("resolved_at") or time.time()
+                timeline(saved, "optout", "Twilio STOP")
+                save(saved)
+
+        response_xml = twiml([
+            "You have been opted out and will not receive further delivery messages."
+        ])
+        db.execute(
+            "UPDATE twilio_messages SET response = ? WHERE sid = ?",
+            (response_xml, message_sid),
+        )
+        return Response(response_xml, media_type="application/xml")
 
     # Find the newest active conversation without storing the sender's raw phone number.
     matching_conversations = []
@@ -1438,7 +1503,7 @@ def remind_due(now: float) -> list[str]:
     due = []
 
     for conversation in everything():
-        if conversation.get("status") != "open":
+        if conversation.get("status") != "open" or conversation.get("pending"):
             continue
 
         chat_history = conversation.get("chat", [])
@@ -1463,7 +1528,7 @@ async def remind(cid: str):
     async with locks[cid]:
         conversation = load(cid)
 
-        if conversation.get("status") != "open":
+        if conversation.get("status") != "open" or conversation.get("pending"):
             return
 
         if conversation.get("reminded"):
