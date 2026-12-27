@@ -586,3 +586,16 @@ def test_customer_can_switch_language_mid_conversation():
     outputs = asyncio.run(handle(conversation, "कल शाम", Fake()))
     assert conversation["lang"] == 2
     assert conversation["language_source"] == "customer"
+
+
+def test_first_contact_prompt_is_localized_for_kannada_customer():
+    conversation = make_conversation(lang=4)
+    output = asyncio.run(handle(conversation, "hello", Fake()))
+    assert "ಕನ್ನಡ" in output[0]["text"]
+    assert "ಬಳಸುವ ಭಾಷೆಯಲ್ಲೇ" in output[0]["text"]
+
+
+def test_first_contact_prompt_uses_saved_language():
+    conversation = make_conversation(lang=2)
+    output = asyncio.run(handle(conversation, "hello", Fake()))
+    assert "आप हिंदी" in output[0]["text"] or "आपकी" in output[0]["text"]
