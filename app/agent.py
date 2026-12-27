@@ -587,6 +587,12 @@ async def handle(conversation, text, tms):
 
     text = english_words(text)
 
+    # Convert supported English words typed with a Kannada keyboard before
+    # language detection, so transliterated Kannada date/time replies are
+    # handled consistently with native Kannada script.
+    text = english_words(text)
+    update_customer_language(conversation, text)
+
     # Handle abusive messages politely and close the automated conversation.
     if has(
         text,
