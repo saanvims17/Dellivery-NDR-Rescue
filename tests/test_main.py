@@ -162,3 +162,17 @@ def test_ops_authentication_rate_limits_failed_attempts(monkeypatch):
         assert exc.status_code == 429
     else:
         raise AssertionError("operations authentication was not throttled")
+
+
+def test_conversation_data_is_encrypted_at_rest(monkeypatch):
+    monkeypatch.setattr(main, "PHONE_HASH_SECRET", "stable-test-secret")
+    payload = {
+        "id": "conversation-enc",
+        "awb": "AWB-ENC",
+        "address": {"line1": "24 MG Road", "pincode": "560038"},
+        "chat": [{"who": "customer", "text": "my address is 24 MG Road"}],
+    }
+    stored = main._encode_conversation(payload)
+    assert stored.startswith("enc:")
+    assert "24 MG Road" not in stored
+    assert main._decode_conversation(stored) == payload
