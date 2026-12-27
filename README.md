@@ -18,7 +18,7 @@ Register `<public URL>/api/webhook?token=<WEBHOOK_SECRET>` with `POST /v1/webhoo
 
 ## Customer language behaviour
 
-The agent does not force a language-selection menu. Its first message invites customers to reply in English, Hinglish, Hindi, Tamil or Kannada. It detects the language from each clearly identifiable customer message and replies in that language. A clear customer-written language preference takes priority over TMS defaults and model guesses; numeric replies, YES/NO, pincodes and ambiguous short messages keep the last known preference. If the customer switches languages mid-conversation, the next reply follows the new language.
+On first contact, the agent asks the customer to choose English, Hinglish, Hindi, Kannada or Tamil (reply 1–5 or send the language name). It does not interpret delivery dates, addresses or confirmations until a language is selected. After selection, the agent replies in that language; customers can switch languages during the conversation. Kannada-script YES aliases such as `ಹೌದು` and `ಎಸ್` are accepted for confirmation.
 
 Current deterministic template coverage: English, Hinglish, Hindi, Tamil and Kannada. Other languages require adding reviewed translations before the agent claims to support them.
 
