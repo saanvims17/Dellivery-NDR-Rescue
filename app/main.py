@@ -74,6 +74,16 @@ EVAL_ENABLED = os.getenv("EVAL_HOOKS", "0") == "1"
 
 app = FastAPI(title="Dellivery NDR Rescue")
 
+
+@app.middleware("http")
+async def security_response_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
+
 # SQLite is shared by the FastAPI application.
 db = sqlite3.connect(
     str(DB_PATH),
