@@ -176,3 +176,41 @@ def test_conversation_data_is_encrypted_at_rest(monkeypatch):
     assert stored.startswith("enc:")
     assert "24 MG Road" not in stored
     assert main._decode_conversation(stored) == payload
+
+
+
+def test_remind_due_skips_conversations_waiting_for_confirmation(monkeypatch):
+    conversation = {
+        "id": "pending-address",
+        "status": "open",
+        "pending": ("address", {"city": "bengaluru"}),
+        "chat": [{"who": "agent", "at": 1}],
+    }
+    monkeypatch.setattr(main, "everything", lambda: [conversation])
+    assert main.remind_due(10**12) == []
+
+
+def test_remind_rechecks_pending_confirmation_before_sending(monkeypatch):
+    conversation = {
+        "id": "pending-address",
+        "status": "open",
+        "pending": ("address", {"city": "bengaluru"}),
+        "reminded": False,
+        "chat": [{"who": "agent", "text": "Confirm address"}],
+        "timeline": [],
+    }
+    pushes = []
+    monkeypatch.setattr(main, "load", lambda _cid: conversation)
+
+    async def unexpected_say(*_args):
+        raise AssertionError("reminder must not be generated while confirmation is pending")
+
+    async def fake_push(*_args):
+        pushes.append(True)
+
+    monkeypatch.setattr(main, "say", unexpected_say)
+    monkeypatch.setattr(main, "push", fake_push)
+    asyncio.run(main.remind("pending-address"))
+
+    assert pushes == []
+    assert conversation["reminded"] is False
