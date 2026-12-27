@@ -1390,6 +1390,9 @@ async def remind(cid: str):
 
         else:
             conversation["reminded"] = True
+            # Persist the one-shot claim before the external send. A process
+            # restart after delivery must not schedule the same reminder again.
+            save(conversation)
 
             output = await say(conversation, "remind")
             for message in output:
