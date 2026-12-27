@@ -586,6 +586,10 @@ async def handle(conversation, text, tms):
         conversation["timeline"].append(("guardrail", "blocked_input"))
         return await say(conversation, "help")
 
+    # STOP must be recognized before transliteration or language handling.
+    # For normal messages, convert Kannada-keyboard English spellings before
+    # detecting the customer's preferred language.
+    # (This block follows guardrail validation.)
     # Convert supported English words typed with a Kannada keyboard before
     # language detection, so transliterated Kannada date/time replies are
     # handled consistently with native Kannada script.
