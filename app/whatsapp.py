@@ -1,4 +1,4 @@
-"""Twilio WhatsApp helpers. No phone numbers or credentials are persisted here."""
+"""Twilio WhatsApp helpers; stored recipient numbers are Fernet-encrypted."""
 
 import base64
 import hashlib
