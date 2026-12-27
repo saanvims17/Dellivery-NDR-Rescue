@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import itertools
@@ -21,6 +22,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
+from cryptography.fernet import Fernet, InvalidToken
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env") if "pytest" not in sys.modules else None
 
@@ -157,16 +159,42 @@ class OperatorMessage(BaseModel):
 # Database helpers
 # =========================================================
 
-def save(conversation: dict) -> None:
-    """
-    Persist a conversation without credentials.
+def _conversation_cipher():
+    secret = PHONE_HASH_SECRET
+    if not secret:
+        return None
+    key = base64.urlsafe_b64encode(
+        hashlib.sha256(("dellivery-conversation-v1:" + secret).encode()).digest()
+    )
+    return Fernet(key)
 
-    Older records containing a raw 'key' field are migrated
-    into process memory when loaded.
-    """
+
+def _encode_conversation(conversation: dict) -> str:
+    payload = json.dumps(conversation, ensure_ascii=False)
+    cipher = _conversation_cipher()
+    if not cipher:
+        # Local tests and offline development can run without secrets. Production
+        # must set PHONE_HASH_SECRET; startup emits a warning otherwise.
+        return payload
+    return "enc:" + cipher.encrypt(payload.encode("utf-8")).decode("ascii")
+
+
+def _decode_conversation(value: str) -> dict:
+    if value.startswith("enc:"):
+        cipher = _conversation_cipher()
+        if not cipher:
+            raise HTTPException(status_code=503, detail="Conversation encryption key is not configured")
+        try:
+            value = cipher.decrypt(value[4:].encode("ascii")).decode("utf-8")
+        except (InvalidToken, ValueError, UnicodeDecodeError):
+            raise HTTPException(status_code=500, detail="Stored conversation cannot be decrypted")
+    return json.loads(value)
+
+
+def save(conversation: dict) -> None:
+    """Persist conversations encrypted at rest when PHONE_HASH_SECRET is set."""
     safe_conversation = dict(conversation)
     safe_conversation.pop("key", None)
-
     db.execute(
         """
         INSERT OR REPLACE INTO conv (id, awb, data)
@@ -175,7 +203,7 @@ def save(conversation: dict) -> None:
         (
             safe_conversation["id"],
             safe_conversation["awb"],
-            json.dumps(safe_conversation),
+            _encode_conversation(safe_conversation),
         ),
     )
 
@@ -192,7 +220,7 @@ def load(cid: str) -> dict:
             detail="Conversation not found",
         )
 
-    conversation = json.loads(result[0])
+    conversation = _decode_conversation(result[0])
 
     # Migrate credentials from older database records.
     legacy_key = conversation.pop("key", None)
@@ -212,13 +240,15 @@ def everything() -> list[dict]:
     conversations = []
 
     for row in rows:
-        conversation = json.loads(row[0])
+        conversation = _decode_conversation(row[0])
 
         # Never expose a legacy credential through dashboard data.
         legacy_key = conversation.pop("key", None)
 
         if legacy_key:
             CONVERSATION_KEYS[conversation["id"]] = legacy_key
+            save(conversation)
+        elif not row[0].startswith("enc:") and _conversation_cipher():
             save(conversation)
 
         conversations.append(conversation)
