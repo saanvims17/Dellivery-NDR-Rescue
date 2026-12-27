@@ -26,3 +26,11 @@ venv/
 *.db
 .env
 1797841775583-dellivery_pack_v1.1/
+
+# Local Python environment
+.venv312/
+
+# Local SQLite database and runtime files
+ndr.db
+ndr.db-shm
+ndr.db-wal
