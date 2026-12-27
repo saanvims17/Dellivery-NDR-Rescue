@@ -513,12 +513,24 @@ def test_hinglish_customer_message_sets_hinglish_reply_language():
     assert conversation["lang"] == 1
 
 
-def test_english_customer_message_keeps_configured_language_neutral():
+def test_english_customer_message_switches_configured_language_to_english():
     from app.agent import lang
     conversation = make_conversation(lang=2)
     asyncio.run(handle(conversation, "tomorrow evening", Fake()))
-    assert lang("tomorrow evening") is None
-    assert conversation["lang"] == 2
+    assert lang("tomorrow evening") == 0
+    assert conversation["lang"] == 0
+    assert conversation["language_source"] == "customer"
+
+
+def test_yes_no_and_address_do_not_overwrite_saved_language():
+    from app.agent import lang
+    conversation = make_conversation(lang=4, language_source="customer")
+    assert lang("YES") is None
+    assert lang("NO") is None
+    assert lang("560001") is None
+    assert lang("12 MG Road, Bengaluru") is None
+    asyncio.run(handle(conversation, "YES", Fake()))
+    assert conversation["lang"] == 4
 
 
 def test_numeric_confirmation_keeps_customer_language():
