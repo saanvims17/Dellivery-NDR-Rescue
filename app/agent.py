@@ -154,6 +154,28 @@ M = {
 }
 
 
+LANGUAGE_PROMPT = (
+    "Welcome! Please choose your preferred language / अपनी भाषा चुनें / "
+    "ನಿಮ್ಮ ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ / உங்கள் மொழியைத் தேர்ந்தெடுக்கவும்:\n"
+    "1. English\n2. Hinglish\n3. हिंदी (Hindi)\n"
+    "4. ಕನ್ನಡ (Kannada)\n5. தமிழ் (Tamil)\n"
+    "Reply with a number from 1 to 5."
+)
+
+
+def language_choice(text):
+    """Return the selected language index for an explicit language-menu reply."""
+    value = re.sub(r"[.!。।,\s]+", " ", (text or "").strip().lower()).strip()
+    choices = {
+        "1": 0, "english": 0, "en": 0,
+        "2": 1, "hinglish": 1,
+        "3": 2, "hindi": 2, "हिंदी": 2, "हिन्दी": 2,
+        "4": 4, "kannada": 4, "ಕನ್ನಡ": 4,
+        "5": 3, "tamil": 3, "தமிழ்": 3,
+    }
+    return choices.get(value)
+
+
 def lang(text):
     """Detect a supported customer language; return None when ambiguous.
 
@@ -445,6 +467,8 @@ async def say(conversation, key, **kwargs):
     language = language if language in range(5) else 0
     conversation["lang"] = language
     conversation.setdefault("timeline", []).append(("agent", key))
+    if key == "language":
+        return [{"text": LANGUAGE_PROMPT}]
     if key == "ask":
         if conversation.get("reason_code") in WHY:
             return [{"text": opening(conversation, kwargs.get("brand") or "your")}]
@@ -469,7 +493,7 @@ def is_stop(text):
     )
 
 
-YES = r"yes|yeah|yep|y|haan|han|ha|ji|ok|okay|correct|confirm|confirmed|sure|please|plz|sahi|theek|thik|hai|bilkul|sari|aama|👍|हाँ|हां|जी|ठीक|है|सही|ஆம்|ஆமாம்|சரி|haudu|houdu|ಹೌದು|ಸರಿ|ಓಕೆ"
+YES = r"yes|yeah|yep|y|haan|han|ha|ji|ok|okay|correct|confirm|confirmed|sure|please|plz|sahi|theek|thik|hai|bilkul|sari|aama|👍|हाँ|हां|जी|ठीक|है|सही|ஆம்|ஆமாம்|சரி|haudu|houdu|ಹೌದು|ಎಸ್|ಸರಿ|ಓಕೆ"
 NO = r"no|nope|n|nahi|nahin|नहीं|இல்லை|வேண்டாம்|ಇಲ್ಲ|ಬೇಡ|illa|beda"
 
 
@@ -597,6 +621,17 @@ async def handle(conversation, text, tms):
     if len(text) > guardrails.MAX_INPUT or guardrails.is_injection(text):
         conversation["timeline"].append(("guardrail", "blocked_input"))
         return await say(conversation, "help")
+
+    # New conversations require an explicit language choice before NDR details.
+    # Do not parse a date, address, or confirmation until the customer selects one.
+    if conversation.get("language_selected") is False:
+        selected = language_choice(text)
+        if selected is None:
+            return [{"text": LANGUAGE_PROMPT}]
+        conversation["lang"] = selected
+        conversation["language_source"] = "customer"
+        conversation["language_selected"] = True
+        return await say(conversation, "ask", brand=conversation.get("brand", "your"))
 
     # STOP must be recognized before transliteration or language handling.
     # For normal messages, convert Kannada-keyboard English spellings before
