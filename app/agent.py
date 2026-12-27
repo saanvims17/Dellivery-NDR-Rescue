@@ -526,12 +526,16 @@ async def propose(conversation, action, body, summary):
 
 
 def is_stop(text):
-    return bool(
-        has(
-            text.strip(),
-            r"^stop\W*$|stop (messag|send|bhej)|message mat bhej|^ನಿಲ್ಲಿಸಿ\W*$",
-        )
-    )
+    value = _normalise_confirmation(text)
+    aliases = {
+        "stop", "unsubscribe", "opt out", "optout", "cancel messages",
+        "don't message me", "do not message me", "stop messaging me",
+        "message mat bhejo", "message mat bhej", "mujhe message mat karo",
+        "मैसेज मत भेजो", "मुझे संदेश मत भेजें", "बंद करो", "रोकें",
+        "ಮೆಸೇಜ್ ಬೇಡ", "ಸಂದೇಶ ಬೇಡ", "ನಿಲ್ಲಿಸಿ", "ಸಂದೇಶ ನಿಲ್ಲಿಸಿ",
+        "செய்தி வேண்டாம்", "இனி செய்தி வேண்டாம்", "செய்தி அனுப்பாதீர்கள்", "நிறுத்து",
+    }
+    return value in aliases or bool(re.fullmatch(r"stop[.!\\s]*", value, re.I))
 
 
 # Exact whole-message aliases only. Generic words such as "please", "hai",
