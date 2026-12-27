@@ -16,6 +16,12 @@ Sending STOP also opts your number out locally: delete `ndr.db*` to test again. 
 ## TMS webhook (optional)
 Register `<public URL>/api/webhook?token=<WEBHOOK_SECRET>` with `POST /v1/webhooks`.
 
+## Customer language behaviour
+
+The agent does not force a language-selection menu. Its first message invites customers to reply in English, Hinglish, Hindi, Tamil or Kannada. It detects the language from each clearly identifiable customer message and replies in that language. A clear customer-written language preference takes priority over TMS defaults and model guesses; numeric replies, YES/NO, pincodes and ambiguous short messages keep the last known preference. If the customer switches languages mid-conversation, the next reply follows the new language.
+
+Current deterministic template coverage: English, Hinglish, Hindi, Tamil and Kannada. Other languages require adding reviewed translations before the agent claims to support them.
+
 ## Tests
 `python -m pytest` and `python eval.py sample_conversations.jsonl`.
 
