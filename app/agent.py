@@ -47,10 +47,11 @@ M = {
         "ನಿಮ್ಮ {brand} ಡೆಲಿವರಿ ಆಗಲಿಲ್ಲ. ಕನ್ನಡ, English, Hindi, Hinglish ಅಥವಾ Tamil ನಲ್ಲಿ ಉತ್ತರಿಸಬಹುದು — ನೀವು ಬಳಸುವ ಭಾಷೆಯಲ್ಲೇ ನಾವು ಉತ್ತರಿಸುತ್ತೇವೆ. ದಿನ ಮತ್ತು ಸಮಯ, ಸರಿಯಾದ ವಿಳಾಸ, ಅಥವಾ ಆನ್‌ಲೈನ್ ಪಾವತಿ/ವಾಪಸ್ ಆಯ್ಕೆ ತಿಳಿಸಿ. ನಿಲ್ಲಿಸಲು STOP ಕಳುಹಿಸಿ.",
     ],
     "confirm": [
-        "Please confirm: {x}. (yes/no)",
-        "Confirm karein: {x}. (haan/nahi)",
-        "कृपया पुष्टि करें: {x} (हाँ/नहीं)",
-        "உறுதிப்படுத்தவும்: {x} (ஆம்/இல்லை)",
+        "Please confirm: {x}. Reply YES to confirm or NO to change.",
+        "Confirm karein: {x}. Pakka karne ke liye HAAN, badalne ke liye NAHI bhejein.",
+        "कृपया पुष्टि करें: {x}। पक्का करने के लिए हाँ और बदलने के लिए नहीं लिखें।",
+        "உறுதிப்படுத்தவும்: {x}. உறுதி செய்ய ஆம், மாற்ற இல்லை என பதிலளிக்கவும்.",
+        "ದಯವಿಟ್ಟು ದೃಢೀಕರಿಸಿ: {x}. ಖಚಿತಪಡಿಸಲು ಹೌದು, ಬದಲಾಯಿಸಲು ಇಲ್ಲ ಎಂದು ಉತ್ತರಿಸಿ.",
     ],
     "done": [
         "Done, it is updated.",
@@ -346,7 +347,7 @@ KANNADA = {'confirm': 'ದಯವಿಟ್ಟು ದೃಢೀಕರಿಸಿ: {x}
 
 # Kannada is language index 4.
 for _key, _text in KANNADA.items():
-    if _key == "ask":
+    if _key in {"ask", "confirm"}:
         continue
     M[_key].append(_text)
 M["done"][0] = "All set ✅ Your request is updated. Thank you!"
