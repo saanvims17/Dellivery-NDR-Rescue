@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/cover%20img.jpg" alt="Dellivery NDR Rescue — project cover" width="100%">
+</p>
+
 # Dellivery NDR Rescue
 
 > **Recover failed deliveries through multilingual, customer-led conversations.**
@@ -13,6 +17,31 @@ The project combines a FastAPI service, a guarded conversational agent, a TMS ad
 **Hosted application:** https://dellivery-ndr-rescue-demo.onrender.com
 
 The application is deployed on Render. The live service exposes the operations console at the root URL; access to protected operations features may require the configured operator password. This hosted demo should be treated as a prototype, not a production service. Twilio WhatsApp Sandbox demonstrations use joined test numbers only.
+
+---
+
+## System architecture
+
+The diagram below shows how NDR events move through the FastAPI service, conversational agent, customer channel, TMS integration and operations console.
+
+<p align="center">
+  <img src="docs/Dellivery%20NDR%20Rescue%20Architecture.png" alt="Dellivery NDR Rescue system architecture" width="95%">
+</p>
+
+## WhatsApp demonstration
+
+The following screenshots show the Twilio WhatsApp Sandbox conversation flow, including customer replies, delivery-slot confirmation and multilingual interaction.
+
+### Conversation screenshots
+
+<p align="center">
+  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.24%20(1).jpeg" alt="WhatsApp demonstration — conversation step 1" width="48%">
+  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.37%20(1).jpeg" alt="WhatsApp demonstration — conversation step 2" width="48%">
+</p>
+<p align="center">
+  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.52%20(1).jpeg" alt="WhatsApp demonstration — conversation step 3" width="48%">
+  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.34.08%20(1).jpeg" alt="WhatsApp demonstration — conversation step 4" width="48%">
+</p>
 
 ---
 
