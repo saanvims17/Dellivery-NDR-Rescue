@@ -436,7 +436,9 @@ async def say(conversation, key, **kwargs):
     conversation["lang"] = language
     conversation.setdefault("timeline", []).append(("agent", key))
     if key == "ask":
-        return [{"text": opening(conversation, kwargs.get("brand") or "your")}]
+        if conversation.get("reason_code") in WHY:
+            return [{"text": opening(conversation, kwargs.get("brand") or "your")}]
+        return [{"text": M["ask"][language].format(brand=kwargs.get("brand") or "your")}]
     return [{"text": M[key][language].format(**kwargs)}]
 
 
