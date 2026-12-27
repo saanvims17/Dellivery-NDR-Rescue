@@ -531,6 +531,8 @@ def is_stop(text):
         "stop", "unsubscribe", "opt out", "optout", "cancel messages",
         "don't message me", "do not message me", "stop messaging me", "stop messaging", "stop sending",
         "message mat bhejo", "message mat bhej", "mujhe message mat karo",
+        "stop bhejna band karo", "bhejna band karo",
+        "message bhejna band karo", "mujhe message bhejna band karo",
         "मैसेज मत भेजो", "मुझे संदेश मत भेजें", "बंद करो", "रोकें",
         "ಮೆಸೇಜ್ ಬೇಡ", "ಸಂದೇಶ ಬೇಡ", "ನಿಲ್ಲಿಸಿ", "ಸಂದೇಶ ನಿಲ್ಲಿಸಿ",
         "செய்தி வேண்டாம்", "இனி செய்தி வேண்டாம்", "செய்தி அனுப்பாதீர்கள்", "நிறுத்து",
@@ -811,14 +813,20 @@ async def handle(conversation, text, tms):
     pin = re.search(r"(?<!\d)\d{5,6}(?!\d)", normalized_text)
 
     if pin:
-        if len(pin.group()) != 6:
-            return await say(conversation, "pin")
+        # Preserve a complete address even when the first supplied PIN is
+        # malformed (for example, five digits). The customer can then send
+        # only the corrected six-digit PIN without repeating the address.
         address = (
             parse_address(normalized_text)
             if text.count(",") >= 2 or has(
-                text, r"road|street|flat|house|nagar|cross|main|block|sector|lane|apartment|गली|सड़क|தெரு|ಮನೆ|ರಸ್ತೆ|ವಿಜಯನಗರ")
+                text, r"road|street|flat|house|nagar|cross|main|block|sector|lane|apartment|गली|सड़क|தெரு|ಮನೆ|ರಸ್ತೆ|विजयनगर")
             else conversation.get("address")
         )
+        if address and address.get("line1", "").strip():
+            conversation["address"] = address
+
+        if len(pin.group()) != 6:
+            return await say(conversation, "pin")
 
         if not address or not address.get("line1", "").strip():
             return await say(conversation, "address")
