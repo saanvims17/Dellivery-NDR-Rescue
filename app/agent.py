@@ -529,13 +529,13 @@ def is_stop(text):
     value = _normalise_confirmation(text)
     aliases = {
         "stop", "unsubscribe", "opt out", "optout", "cancel messages",
-        "don't message me", "do not message me", "stop messaging me",
+        "don't message me", "do not message me", "stop messaging me", "stop messaging", "stop sending",
         "message mat bhejo", "message mat bhej", "mujhe message mat karo",
         "मैसेज मत भेजो", "मुझे संदेश मत भेजें", "बंद करो", "रोकें",
         "ಮೆಸೇಜ್ ಬೇಡ", "ಸಂದೇಶ ಬೇಡ", "ನಿಲ್ಲಿಸಿ", "ಸಂದೇಶ ನಿಲ್ಲಿಸಿ",
         "செய்தி வேண்டாம்", "இனி செய்தி வேண்டாம்", "செய்தி அனுப்பாதீர்கள்", "நிறுத்து",
     }
-    return value in aliases or bool(re.fullmatch(r"stop[.!\\s]*", value, re.I))
+    return value in aliases or bool(re.fullmatch(r"stop[.!\s]*", value, re.I))
 
 
 # Exact whole-message aliases only. Generic words such as "please", "hai",
