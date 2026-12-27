@@ -85,12 +85,10 @@ The following screenshots show the Twilio WhatsApp Sandbox conversation flow, in
 ### Conversation screenshots
 
 <p align="center">
-  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.24%20(1).jpeg" alt="WhatsApp demonstration — conversation step 1" width="25%">
-  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.37%20(1).jpeg" alt="WhatsApp demonstration — conversation step 2" width="25%">
-</p>
-<p align="center">
-  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.52%20(1).jpeg" alt="WhatsApp demonstration — conversation step 3" width="25%">
-  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.34.08%20(1).jpeg" alt="WhatsApp demonstration — conversation step 4" width="25%">
+  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.24%20(1).jpeg" alt="WhatsApp demonstration — conversation step 1" width="24%">
+  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.37%20(1).jpeg" alt="WhatsApp demonstration — conversation step 2" width="24%">
+  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.52%20(1).jpeg" alt="WhatsApp demonstration — conversation step 3" width="24%">
+  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.34.08%20(1).jpeg" alt="WhatsApp demonstration — conversation step 4" width="24%">
 </p>
 
 ### Conversation lifecycle
