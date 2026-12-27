@@ -158,8 +158,8 @@ def lang(text):
     """Detect a supported customer language; return None when ambiguous.
 
     Script detection is high-confidence. Romanised Hinglish is detected from
-    common conversational words. Plain English, digits, addresses and short
-    confirmations remain neutral so they do not overwrite a saved preference.
+    common conversational words. Clear English sentences switch to English;
+    greetings, digits, addresses and short confirmations remain neutral.
     """
     value = (text or "").strip()
     if not value:
@@ -178,9 +178,9 @@ def lang(text):
         r"subah|shaam|dopahar|ho gaya|mat bhej)\b",
     ):
         return 1
-    # Short acknowledgements are language-neutral: do not infer English or
-    # switch languages from YES/NO, okay, thanks, digits or menu selections.
-    if re.fullmatch(r"[\W\d]*(yes|no|y|n|ok|okay|thanks|thank you|👍)[\W\d]*", value, re.I):
+    # Greetings and short acknowledgements are language-neutral. In particular,
+    # "hello" should not erase a previously selected Hindi/Kannada preference.
+    if re.fullmatch(r"[\W\d]*(hi|hello|hey|yes|no|y|n|ok|okay|thanks|thank you|👍)[\W\d]*", value, re.I):
         return None
     if guardrails.looks_like_address(value):
         return None
@@ -614,6 +614,11 @@ async def handle(conversation, text, tms):
         # Customer language takes precedence over TMS defaults and model guesses.
         # Neutral replies, addresses and numeric inputs retain the last choice.
         update_customer_language(conversation, text)
+
+    # A greeting is a first-contact/help request, not an AI intent query. Reply
+    # with the reviewed welcome template in the customer's saved language.
+    if re.fullmatch(r"[\\W]*(hi|hello|hey|good morning|good afternoon|good evening)[\\W]*", text, re.I):
+        return await say(conversation, "ask", brand=conversation.get("brand", "your"))
 
     # Handle abusive messages politely and close the automated conversation.
     if has(
