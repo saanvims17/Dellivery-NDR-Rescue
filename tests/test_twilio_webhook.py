@@ -132,7 +132,7 @@ def test_twilio_webhook_valid_request_and_duplicate(monkeypatch):
         "SELECT COUNT(*) FROM twilio_messages"
     ).fetchone()[0]
 
-    saved = json.loads(
+    saved = main._decode_conversation(
         db.execute(
             "SELECT data FROM conv WHERE id = ?", (cid,)
         ).fetchone()[0]

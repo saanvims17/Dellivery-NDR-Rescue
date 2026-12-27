@@ -12,7 +12,7 @@ INJECTION = re.compile(
 
 _ADDRESS = re.compile(
     r"(?<!\d)\d{5,6}(?!\d)|\b(address|street|road|flat|house|floor|apartment|nagar|cross|main|"
-    r"block|sector|lane|layout|colony|landmark|near|pin ?code)\b|पता|गली|सड़क|முகவரி|தெரு|ವಿಳಾಸ|ರಸ್ತೆ",
+    r"block|sector|lane|layout|colony|landmark|near|pin ?code)\b|पता|गली|सड़क|முகவரி|தெரு|ವಿಳಾಸ|ರಸ್ತೆ|ಮನೆ|ಕ್ರಾಸ್|ಮುಖ್ಯ ರಸ್ತೆ|ವಿಜಯನಗರ|ಬೆಂಗಳೂರು|ಬೆಂಗಳೂರ",
     re.I)
 
 # Replies must never make promises or claim an action happened.

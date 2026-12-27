@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import hmac
 import itertools
@@ -21,10 +22,11 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
+from cryptography.fernet import Fernet, InvalidToken
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env") if "pytest" not in sys.modules else None
 
-from .agent import handle, say, valid_webhook_signature
+from .agent import handle, is_stop, say, valid_webhook_signature
 from .tms import TMS
 from .whatsapp import (
     normalize_phone,
@@ -71,6 +73,16 @@ POLL_ENABLED = os.getenv("POLL", "0") == "1"
 EVAL_ENABLED = os.getenv("EVAL_HOOKS", "0") == "1"
 
 app = FastAPI(title="Dellivery NDR Rescue")
+
+
+@app.middleware("http")
+async def security_response_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    return response
 
 # SQLite is shared by the FastAPI application.
 db = sqlite3.connect(
@@ -157,16 +169,42 @@ class OperatorMessage(BaseModel):
 # Database helpers
 # =========================================================
 
-def save(conversation: dict) -> None:
-    """
-    Persist a conversation without credentials.
+def _conversation_cipher():
+    secret = PHONE_HASH_SECRET
+    if not secret:
+        return None
+    key = base64.urlsafe_b64encode(
+        hashlib.sha256(("dellivery-conversation-v1:" + secret).encode()).digest()
+    )
+    return Fernet(key)
 
-    Older records containing a raw 'key' field are migrated
-    into process memory when loaded.
-    """
+
+def _encode_conversation(conversation: dict) -> str:
+    payload = json.dumps(conversation, ensure_ascii=False)
+    cipher = _conversation_cipher()
+    if not cipher:
+        # Local tests and offline development can run without secrets. Production
+        # must set PHONE_HASH_SECRET; startup emits a warning otherwise.
+        return payload
+    return "enc:" + cipher.encrypt(payload.encode("utf-8")).decode("ascii")
+
+
+def _decode_conversation(value: str) -> dict:
+    if value.startswith("enc:"):
+        cipher = _conversation_cipher()
+        if not cipher:
+            raise HTTPException(status_code=503, detail="Conversation encryption key is not configured")
+        try:
+            value = cipher.decrypt(value[4:].encode("ascii")).decode("utf-8")
+        except (InvalidToken, ValueError, UnicodeDecodeError):
+            raise HTTPException(status_code=500, detail="Stored conversation cannot be decrypted")
+    return json.loads(value)
+
+
+def save(conversation: dict) -> None:
+    """Persist conversations encrypted at rest when PHONE_HASH_SECRET is set."""
     safe_conversation = dict(conversation)
     safe_conversation.pop("key", None)
-
     db.execute(
         """
         INSERT OR REPLACE INTO conv (id, awb, data)
@@ -175,7 +213,7 @@ def save(conversation: dict) -> None:
         (
             safe_conversation["id"],
             safe_conversation["awb"],
-            json.dumps(safe_conversation),
+            _encode_conversation(safe_conversation),
         ),
     )
 
@@ -192,7 +230,9 @@ def load(cid: str) -> dict:
             detail="Conversation not found",
         )
 
-    conversation = json.loads(result[0])
+    conversation = _decode_conversation(result[0])
+    if not result[0].startswith("enc:") and _conversation_cipher():
+        save(conversation)
 
     # Migrate credentials from older database records.
     legacy_key = conversation.pop("key", None)
@@ -212,13 +252,15 @@ def everything() -> list[dict]:
     conversations = []
 
     for row in rows:
-        conversation = json.loads(row[0])
+        conversation = _decode_conversation(row[0])
 
         # Never expose a legacy credential through dashboard data.
         legacy_key = conversation.pop("key", None)
 
         if legacy_key:
             CONVERSATION_KEYS[conversation["id"]] = legacy_key
+            save(conversation)
+        elif not row[0].startswith("enc:") and _conversation_cipher():
             save(conversation)
 
         conversations.append(conversation)
@@ -412,12 +454,20 @@ def hooks() -> None:
         )
 
 
-def ops(password: str) -> None:
-    if not OPS or password != OPS:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid operations credentials",
-        )
+_OPS_FAILURES: dict[str, list[float]] = {}
+
+def ops(password: str, request: Request) -> None:
+    client = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    failures = [stamp for stamp in _OPS_FAILURES.get(client, []) if now - stamp < 60]
+    _OPS_FAILURES[client] = failures
+    if len(failures) >= 10:
+        raise HTTPException(status_code=429, detail="Too many sign-in attempts")
+    if not OPS or not hmac.compare_digest(password or "", OPS):
+        failures.append(now)
+        _OPS_FAILURES[client] = failures
+        raise HTTPException(status_code=401, detail="Invalid operations credentials")
+    _OPS_FAILURES.pop(client, None)
 
 
 # =========================================================
@@ -596,11 +646,13 @@ async def receive(cid: str, text: str) -> list[dict]:
         key = get_conversation_key(cid)
 
         try:
-            if conversation.get("status") == "human" and not text.strip().lower().startswith("stop"):
+            if is_stop(text):
+                output = await handle(conversation, text, TMS(key))
+            elif conversation.get("status") == "human":
                 output = await say(conversation, "human")
-            elif conversation.get("status") == "handoff" and not text.strip().lower().startswith("stop"):
+            elif conversation.get("status") == "handoff":
                 output = await say(conversation, "handoff")
-            elif conversation.get("status") in {"resolved", "closed"} and not text.strip().lower().startswith("stop"):
+            elif conversation.get("status") in {"resolved", "closed"}:
                 output = await say(conversation, "closed")
             else:
                 output = await handle(conversation, text, TMS(key))
@@ -737,13 +789,37 @@ async def eval_message(cid: str, message: Msg):
 # =========================================================
 
 @app.get("/api/chat/{cid}")
-def chat(cid: str):
+def chat_token(cid: str) -> str:
+    """Derive a customer-chat capability without storing a bearer secret."""
+    if not PHONE_HASH_SECRET:
+        raise HTTPException(status_code=503, detail="Customer chat access is not configured")
+    return hmac.new(
+        PHONE_HASH_SECRET.encode(),
+        ("dellivery-chat-v1:" + cid).encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def require_chat_access(cid: str, supplied: str) -> None:
+    expected = chat_token(cid)
+    if not supplied or not hmac.compare_digest(expected, supplied):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+
+@app.get("/api/chat/{cid}")
+def chat(cid: str, x_chat_token: str = Header(default="", alias="X-Chat-Token")):
+    require_chat_access(cid, x_chat_token)
     conversation = load(cid)
     return conversation["chat"]
 
 
 @app.post("/api/chat/{cid}")
-async def chat_send(cid: str, message: Msg):
+async def chat_send(
+    cid: str,
+    message: Msg,
+    x_chat_token: str = Header(default="", alias="X-Chat-Token"),
+):
+    require_chat_access(cid, x_chat_token)
     output = await receive(cid, message.text)
 
     return {
@@ -757,9 +833,10 @@ async def chat_send(cid: str, message: Msg):
 
 @app.get("/api/ops")
 def listing(
+    request: Request,
     x_ops: str = Header(default=""),
 ):
-    ops(x_ops)
+    ops(x_ops, request)
 
     conversations = everything()
 
@@ -821,13 +898,14 @@ def listing(
 @app.get("/api/ops/{cid}")
 def detail(
     cid: str,
+    request: Request,
     x_ops: str = Header(default=""),
 ):
-    ops(x_ops)
+    ops(x_ops, request)
 
     conversation = load(cid)
 
-    return {
+    result = {
         key: conversation.get(key)
         for key in (
             "id",
@@ -843,16 +921,19 @@ def detail(
             "resolved_at",
         )
     }
+    result["chat_access_token"] = chat_token(cid)
+    return result
 
 
 @app.post("/api/ops/{cid}/{action}")
 async def act(
     cid: str,
     action: str,
+    request: Request,
     message: OperatorMessage | None = None,
     x_ops: str = Header(default=""),
 ):
-    ops(x_ops)
+    ops(x_ops, request)
 
     async with locks[cid]:
         conversation = load(cid)
@@ -1041,9 +1122,10 @@ TEST_REASONS = itertools.cycle((
 
 @app.post("/api/ops-new")
 async def new_test(
+    request: Request,
     x_ops: str = Header(default=""),
 ):
-    ops(x_ops)
+    ops(x_ops, request)
 
     key = require_tms_key()
 
@@ -1142,7 +1224,7 @@ async def twilio_whatsapp(request: Request):
         "SELECT id, data FROM conv ORDER BY rowid DESC"
     ).fetchall():
         try:
-            saved = json.loads(row[1])
+            saved = _decode_conversation(row[1])
         except (TypeError, ValueError):
             continue
 
@@ -1245,8 +1327,7 @@ async def webhook(
 
     raw_body = await request.body()
 
-    token = request.query_params.get("token", "")
-    if not hmac.compare_digest(token.encode(), WEBHOOK_SECRET.encode()) and not valid_webhook_signature(
+    if not valid_webhook_signature(
         WEBHOOK_SECRET,
         raw_body,
         x_webhook_signature,
