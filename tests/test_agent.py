@@ -663,7 +663,10 @@ def test_confirmation_aliases_are_exact_and_language_specific():
     for value in ("no", "nope", "nahi", "nahin", "नहीं", "இல்லை",
                   "வேண்டாம்", "ಇಲ್ಲ", "ಬೇಡ"):
         assert is_no(value), value
-    for value in ("please", "plz", "hai", "theek", "correct", "sure", "not sure", "maybe"):
+    for value in ("Yes, correct", "Haan sahi hai", "हाँ, सही है", "ஆம், சரி"):
+        assert is_yes(value), value
+    for value in ("please", "plz", "hai", "theek", "correct", "sure", "not sure",
+                  "yes not sure", "yes cancel", "maybe"):
         assert not is_yes(value), value
         assert not is_no(value), value
 
