@@ -4,6 +4,7 @@
 import hashlib
 import hmac
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 from . import guardrails
@@ -461,14 +462,32 @@ def opening(conversation, brand):
             f"\n3️⃣ {CANCEL[language]}\n\n{FOOT[language]}")
 
 
+def record_event(conversation, category, detail=""):
+    """Append a timestamped, PII-safe event to the shipment timeline."""
+    conversation.setdefault("timeline", []).append({
+        "category": str(category),
+        "detail": str(detail),
+        "at": time.time(),
+    })
+
+
 async def say(conversation, key, **kwargs):
     """Return one localized reply and record only its template category."""
     language = conversation.get("lang", 0)
     language = language if language in range(5) else 0
     conversation["lang"] = language
-    conversation.setdefault("timeline", []).append(("agent", key))
+    record_event(conversation, "agent", key)
     if key == "language":
-        return [{"text": LANGUAGE_PROMPT}]
+        # Start with the reason-specific NDR context in the TMS-preferred
+        # language, then offer a one-tap language switch. This avoids a generic
+        # greeting that hides why the customer was contacted.
+        greeting = opening(conversation, conversation.get("brand") or "your")
+        menu = (
+            "\\n\\nPrefer another language? / दूसरी भाषा चुनें / "
+            "ಬೇರೆ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ / வேறு மொழியைத் தேர்ந்தெடுக்கவும்:\\n"
+            "1 English  ·  2 Hinglish  ·  3 हिंदी  ·  4 ಕನ್ನಡ  ·  5 தமிழ்"
+        )
+        return [{"text": greeting + menu}]
     if key == "ask":
         if conversation.get("reason_code") in WHY:
             return [{"text": opening(conversation, kwargs.get("brand") or "your")}]
@@ -601,7 +620,7 @@ async def handle(conversation, text, tms):
         return await say(conversation, "ask", brand=conversation.get("brand", "your"))
 
     # Record the message category only, never the raw customer message.
-    conversation.setdefault("timeline", []).append(("customer", "message"))
+    record_event(conversation, "customer", "message_received")
 
     # STOP takes priority over every other state.
     if is_stop(text):
@@ -612,9 +631,7 @@ async def handle(conversation, text, tms):
             await tms.write(conversation["awb"], "opt-out", {})
         except Exception:
             # Local opt-out remains effective even if TMS is unavailable.
-            conversation["timeline"].append(
-                ("system", "tms_optout_sync_failed")
-            )
+            record_event(conversation, "system", "tms_optout_sync_failed")
 
         return await say(conversation, "stop")
 
@@ -631,7 +648,7 @@ async def handle(conversation, text, tms):
 
     text = guardrails.clean(text)
     if len(text) > guardrails.MAX_INPUT or guardrails.is_injection(text):
-        conversation["timeline"].append(("guardrail", "blocked_input"))
+        record_event(conversation, "guardrail", "blocked_input")
         return await say(conversation, "help")
 
     # A menu choice is supported, but never discard the customer's first
@@ -707,7 +724,7 @@ async def handle(conversation, text, tms):
                 pending=None,
                 outcome={"action": action, "body": body},
             )
-            conversation.setdefault("timeline", []).append(("tms", action))
+            record_event(conversation, "tms", action)
             return await say(conversation, "done")
 
         # A different request replaces the proposal. Strip a leading
@@ -743,7 +760,7 @@ async def handle(conversation, text, tms):
             decision = None
         if decision:
             conversation["ai_calls"] = conversation.get("ai_calls", 0) + 1
-            conversation["timeline"].append(("ai", decision["action"]))
+            record_event(conversation, "ai", decision["action"])
             return await act_on(conversation, decision, text)
 
     # Corrected address and pincode.
@@ -767,9 +784,7 @@ async def handle(conversation, text, tms):
             serviceable = await check_pincode(tms, code)
         except Exception:
             # Do not approve an address when serviceability cannot be checked.
-            conversation.setdefault("timeline", []).append(
-                ("system", "pincode_check_failed")
-            )
+            record_event(conversation, "system", "pincode_check_failed")
             return await say(conversation, "pin")
 
         if not serviceable:
