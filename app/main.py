@@ -90,9 +90,18 @@ db.execute("""
     CREATE TABLE IF NOT EXISTS twilio_messages (
         sid TEXT PRIMARY KEY,
         conversation_id TEXT NOT NULL,
-        received_at REAL NOT NULL
+        received_at REAL NOT NULL,
+        response TEXT
     )
 """)
+
+def ensure_twilio_response_column() -> None:
+    """Migrate older databases and lightweight test databases in place."""
+    columns = {
+        row[1] for row in db.execute("PRAGMA table_info(twilio_messages)").fetchall()
+    }
+    if "response" not in columns:
+        db.execute("ALTER TABLE twilio_messages ADD COLUMN response TEXT")
 
 db.execute("""
     CREATE TABLE IF NOT EXISTS twilio_outbound (
@@ -1083,32 +1092,41 @@ async def twilio_whatsapp(request: Request):
     if not message.strip():
         return Response(twiml([]), media_type="application/xml")
 
-    # The primary key makes concurrent/retried Twilio deliveries idempotent.
+    # Store the response with the inbound SID. Twilio retries must replay the
+    # exact original TwiML without running the agent or TMS action a second time.
+    ensure_twilio_response_column()
     try:
         db.execute(
             """
-            INSERT INTO twilio_messages (sid, conversation_id, received_at)
-            VALUES (?, ?, ?)
+            INSERT INTO twilio_messages (sid, conversation_id, received_at, response)
+            VALUES (?, ?, ?, NULL)
             """,
             (message_sid, conversation_id, time.time()),
         )
     except sqlite3.IntegrityError:
-        return Response(twiml([]), media_type="application/xml")
+        row = db.execute(
+            "SELECT response FROM twilio_messages WHERE sid = ?",
+            (message_sid,),
+        ).fetchone()
+        if row and row[0]:
+            return Response(row[0], media_type="application/xml")
+        # Processing for this SID has not finished (or the prior attempt was
+        # interrupted). Ask Twilio to retry instead of acknowledging silently.
+        raise HTTPException(status_code=503, detail="Inbound message is still processing")
 
     try:
         output = await receive(conversation_id, message)
+        response_xml = twiml([item["text"] for item in output])
+        db.execute(
+            "UPDATE twilio_messages SET response = ? WHERE sid = ?",
+            (response_xml, message_sid),
+        )
     except Exception:
         # Allow Twilio to retry if processing did not complete.
-        db.execute(
-            "DELETE FROM twilio_messages WHERE sid = ?",
-            (message_sid,),
-        )
+        db.execute("DELETE FROM twilio_messages WHERE sid = ?", (message_sid,))
         raise
 
-    return Response(
-        twiml([item["text"] for item in output]),
-        media_type="application/xml",
-    )
+    return Response(response_xml, media_type="application/xml")
 
 
 # =========================================================
