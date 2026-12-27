@@ -1,8 +1,5 @@
-<p align="center">
-  <img src="docs/cover%20img.jpg" alt="Dellivery NDR Rescue — project cover" width="100%">
-</p>
 
-# Dellivery NDR Rescue
+# INDIA AI OPEN | Dellivery NDR Rescue
 
 > **Recover failed deliveries through multilingual, customer-led conversations.**
 
@@ -10,38 +7,16 @@ Dellivery NDR Rescue is a prototype for reducing non-delivery reports (NDRs) and
 
 The project combines a FastAPI service, a guarded conversational agent, a TMS adapter, a Twilio WhatsApp Sandbox integration, and an operations console for monitoring and human takeover.
 
-**Project status:** tested prototype. The repository includes automated tests and a pilot-pack evaluation. Live provider delivery and all TMS write actions still require controlled sandbox verification; this README does not claim production readiness.
+<p align="center">
+  <img src="docs/cover%20img.jpg" alt="Dellivery NDR Rescue — project cover" width="100%">
+</p>
+
 
 ## Live demo
 
 **Hosted application:** https://dellivery-ndr-rescue-demo.onrender.com
 
-The application is deployed on Render. The live service exposes the operations console at the root URL; access to protected operations features may require the configured operator password. This hosted demo should be treated as a prototype, not a production service. Twilio WhatsApp Sandbox demonstrations use joined test numbers only.
-
----
-
-## System architecture
-
-The diagram below shows how NDR events move through the FastAPI service, conversational agent, customer channel, TMS integration and operations console.
-
-<p align="center">
-  <img src="docs/Dellivery%20NDR%20Rescue%20Architecture.png" alt="Dellivery NDR Rescue system architecture" width="95%">
-</p>
-
-## WhatsApp demonstration
-
-The following screenshots show the Twilio WhatsApp Sandbox conversation flow, including customer replies, delivery-slot confirmation and multilingual interaction.
-
-### Conversation screenshots
-
-<p align="center">
-  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.24%20(1).jpeg" alt="WhatsApp demonstration — conversation step 1" width="48%">
-  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.37%20(1).jpeg" alt="WhatsApp demonstration — conversation step 2" width="48%">
-</p>
-<p align="center">
-  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.52%20(1).jpeg" alt="WhatsApp demonstration — conversation step 3" width="48%">
-  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.34.08%20(1).jpeg" alt="WhatsApp demonstration — conversation step 4" width="48%">
-</p>
+The application is deployed on Render. The live service exposes the operations console at the root URL; access to protected operations features may require the configured operator password. This hosted demo. Twilio WhatsApp Sandbox demonstrations use joined test numbers only.
 
 ---
 
@@ -103,6 +78,20 @@ flowchart TD
     F -->|TMS error / unresolved case| J[Human handoff]
     J --> I
 ```
+## WhatsApp demonstration
+
+The following screenshots show the Twilio WhatsApp Sandbox conversation flow, including customer replies, delivery-slot confirmation and multilingual interaction.
+
+### Conversation screenshots
+
+<p align="center">
+  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.24%20(1).jpeg" alt="WhatsApp demonstration — conversation step 1" width="25%">
+  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.37%20(1).jpeg" alt="WhatsApp demonstration — conversation step 2" width="25%">
+</p>
+<p align="center">
+  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.33.52%20(1).jpeg" alt="WhatsApp demonstration — conversation step 3" width="25%">
+  <img src="docs/WhatsApp%20Image%202026-12-27%20at%2016.34.08%20(1).jpeg" alt="WhatsApp demonstration — conversation step 4" width="25%">
+</p>
 
 ### Conversation lifecycle
 
@@ -155,6 +144,16 @@ The TMS sandbox has a limit of **30 requests per minute per API key**. Large eve
 | Persistence | SQLite |
 | Security | Twilio request-signature validation, chat access tokens, ops authentication, encrypted phone storage when configured |
 | Tests | pytest and JSONL pilot-pack evaluation |
+
+## System architecture
+
+The diagram below shows how NDR events move through the FastAPI service, conversational agent, customer channel, TMS integration and operations console.
+
+<p align="center">
+  <img src="docs/Dellivery%20NDR%20Rescue%20Architecture.png" alt="Dellivery NDR Rescue system architecture" width="95%">
+</p>
+
+---
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the implementation diagram and design trade-offs.
 
@@ -357,6 +356,3 @@ Do not enable real-customer messaging or background polling as part of a demo. A
 └── README.md
 ```
 
-## 14. License and use
-
-No license file is currently included. Unless a license is added to this repository, standard copyright restrictions apply; do not assume the code is open-source licensed for reuse.
