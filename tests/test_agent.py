@@ -544,3 +544,24 @@ def test_detected_language_is_persisted_even_when_message_is_address_neutral():
     from app.agent import lang
     assert lang("560001") is None
     assert lang("12 MG Road, Bengaluru") is None
+
+
+def test_kannada_done_template_exists_and_is_kannada():
+    from app.agent import say
+    conversation = make_conversation(lang=4)
+    output = asyncio.run(say(conversation, "done"))
+    assert "ಧನ್ಯವಾದಗಳು" in output[0]["text"]
+
+
+def test_kannada_address_template_exists_and_is_kannada():
+    from app.agent import say
+    conversation = make_conversation(lang=4)
+    output = asyncio.run(say(conversation, "address"))
+    assert "ವಿಳಾಸ" in output[0]["text"]
+
+
+def test_customer_can_switch_language_mid_conversation():
+    conversation = make_conversation(lang=4, language_source="customer")
+    outputs = asyncio.run(handle(conversation, "कल शाम", Fake()))
+    assert conversation["lang"] == 2
+    assert conversation["language_source"] == "customer"
