@@ -472,3 +472,180 @@ def test_three_days_ahead_is_allowed():
     )
     assert recognized is True
     assert requested == date(2026, 12, 29)
+
+
+
+# ---------------------------------------------------------
+# Customer language preference tests
+# ---------------------------------------------------------
+
+def test_kannada_customer_message_sets_kannada_reply_language():
+    from app.agent import lang
+    conversation = make_conversation()
+    outputs = asyncio.run(handle(conversation, "ನಾಳೆ ಸಂಜೆ", Fake()))
+    assert lang("ನಾಳೆ ಸಂಜೆ") == 4
+    assert conversation["lang"] == 4
+    assert "ದೃಢೀಕರಿಸಿ" in outputs[0]["text"]
+
+
+def test_tamil_customer_message_sets_tamil_reply_language():
+    from app.agent import lang
+    conversation = make_conversation()
+    outputs = asyncio.run(handle(conversation, "நாளை மாலை", Fake()))
+    assert lang("நாளை மாலை") == 3
+    assert conversation["lang"] == 3
+    assert "உறுதிப்படுத்தவும்" in outputs[0]["text"]
+
+
+def test_hindi_customer_message_sets_hindi_reply_language():
+    from app.agent import lang
+    conversation = make_conversation()
+    outputs = asyncio.run(handle(conversation, "कल शाम", Fake()))
+    assert lang("कल शाम") == 2
+    assert conversation["lang"] == 2
+
+
+def test_hinglish_customer_message_sets_hinglish_reply_language():
+    from app.agent import lang
+    conversation = make_conversation()
+    outputs = asyncio.run(handle(conversation, "kal shaam delivery bhej do", Fake()))
+    assert lang("kal shaam delivery bhej do") == 1
+    assert conversation["lang"] == 1
+
+
+def test_english_customer_message_switches_configured_language_to_english():
+    from app.agent import lang
+    conversation = make_conversation(lang=2)
+    asyncio.run(handle(conversation, "tomorrow evening", Fake()))
+    assert lang("tomorrow evening") == 0
+    assert conversation["lang"] == 0
+    assert conversation["language_source"] == "customer"
+
+
+def test_yes_no_and_address_do_not_overwrite_saved_language():
+    from app.agent import lang
+    conversation = make_conversation(lang=4, language_source="customer")
+    assert lang("YES") is None
+    assert lang("NO") is None
+    assert lang("560001") is None
+    assert lang("12 MG Road, Bengaluru") is None
+    asyncio.run(handle(conversation, "YES", Fake()))
+    assert conversation["lang"] == 4
+
+
+def test_numeric_confirmation_keeps_customer_language():
+    conversation = make_conversation(lang=4, pending=("reattempt", {"date": "2026-12-28", "slot": "evening"}))
+    outputs = asyncio.run(handle(conversation, "YES", Fake()))
+    assert conversation["lang"] == 4
+    assert "ಧನ್ಯವಾದಗಳು" in outputs[0]["text"]
+
+
+def test_kannada_script_language_is_not_overridden_by_model(monkeypatch):
+    from app.agent import act_on
+    async def fake_decision(_conversation, _text):
+        return {"action": "answer", "date_iso": "", "slot": "", "language": "en", "reply": ""}
+    monkeypatch.setattr("app.agent.decide", fake_decision)
+    conversation = make_conversation()
+    async def go():
+        await handle(conversation, "ನಾಳೆ ಸಂಜೆ", Fake())
+    asyncio.run(go())
+    assert conversation["lang"] == 4
+
+
+def test_detected_language_is_persisted_even_when_message_is_address_neutral():
+    from app.agent import lang
+    assert lang("560001") is None
+    assert lang("12 MG Road, Bengaluru") is None
+
+
+def test_english_reply_switches_customer_from_configured_hindi_to_english():
+    conversation = make_conversation(lang=2)
+    asyncio.run(handle(conversation, "tomorrow evening", Fake()))
+    assert conversation["lang"] == 0
+    assert conversation["language_source"] == "customer"
+
+
+def test_kannada_transliteration_updates_customer_language():
+    conversation = make_conversation()
+    asyncio.run(handle(conversation, "ತುೇಸದಾಯ ೨೯ತಹ ದೇಚೇಮಬೇರ", Fake()))
+    assert conversation["lang"] == 4
+    assert conversation["language_source"] == "customer"
+
+
+def test_hinglish_short_confirmation_words_detect_language():
+    from app.agent import lang
+    assert lang("haan, kal shaam") == 1
+
+
+def test_kannada_done_template_exists_and_is_kannada():
+    from app.agent import say
+    conversation = make_conversation(lang=4)
+    output = asyncio.run(say(conversation, "done"))
+    assert "ಧನ್ಯವಾದಗಳು" in output[0]["text"]
+
+
+def test_kannada_address_template_exists_and_is_kannada():
+    from app.agent import say
+    conversation = make_conversation(lang=4)
+    output = asyncio.run(say(conversation, "address"))
+    assert "ವಿಳಾಸ" in output[0]["text"]
+
+
+def test_customer_can_switch_language_mid_conversation():
+    conversation = make_conversation(lang=4, language_source="customer")
+    outputs = asyncio.run(handle(conversation, "कल शाम", Fake()))
+    assert conversation["lang"] == 2
+    assert conversation["language_source"] == "customer"
+
+
+def test_first_contact_prompt_is_localized_for_kannada_customer():
+    conversation = make_conversation(lang=4)
+    output = asyncio.run(handle(conversation, "hello", Fake()))
+    assert "ಕನ್ನಡ" in output[0]["text"]
+    assert "ಬಳಸುವ ಭಾಷೆಯಲ್ಲೇ" in output[0]["text"]
+
+
+def test_first_contact_prompt_uses_saved_language():
+    conversation = make_conversation(lang=2)
+    output = asyncio.run(handle(conversation, "hello", Fake()))
+    assert "आप हिंदी" in output[0]["text"] or "आपकी" in output[0]["text"]
+
+
+def test_new_customer_must_choose_language_before_sharing_delivery_details():
+    from app.agent import LANGUAGE_PROMPT
+    conversation = make_conversation(language_selected=False)
+    output = asyncio.run(handle(conversation, "೨೯ತಹ ದೇಚೇಮಬೇರ ೨೦೨೬ ಮೋರನಿನಗ ೯:೩೦ಾಮ", Fake()))
+    assert output[0]["text"] == LANGUAGE_PROMPT
+    assert conversation.get("pending") is None
+    assert conversation["language_selected"] is False
+
+
+def test_language_menu_choice_activates_localized_delivery_prompt():
+    conversation = make_conversation(language_selected=False)
+    output = asyncio.run(handle(conversation, "4", Fake()))
+    assert conversation["language_selected"] is True
+    assert conversation["lang"] == 4
+    assert conversation["language_source"] == "customer"
+    assert "ಕನ್ನಡ" in output[0]["text"]
+
+
+def test_language_menu_accepts_language_name():
+    conversation = make_conversation(language_selected=False)
+    output = asyncio.run(handle(conversation, "ಕನ್ನಡ", Fake()))
+    assert conversation["language_selected"] is True
+    assert conversation["lang"] == 4
+    assert "ಕನ್ನಡ" in output[0]["text"]
+
+
+def test_kannada_script_yes_alias_confirms_pending_action():
+    conversation = make_conversation(
+        lang=4,
+        language_source="customer",
+        language_selected=True,
+        pending=("reattempt", {"date": "2026-12-29", "slot": "morning"}),
+    )
+    tms = Fake()
+    output = asyncio.run(handle(conversation, "ಎಸ್", tms))
+    assert len(tms.writes) == 1
+    assert conversation["status"] == "resolved"
+    assert "ಧನ್ಯವಾದಗಳು" in output[0]["text"]

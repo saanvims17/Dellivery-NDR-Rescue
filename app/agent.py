@@ -40,117 +40,186 @@ def valid_webhook_signature(secret, body, signature):
 # Language indexes: English, Hinglish, Hindi, Tamil.
 M = {
     "ask": [
-        "Your {brand} delivery failed. Reply with a day and slot (morning/afternoon/evening), a corrected address, 'pay online', or 'return'. Reply STOP to opt out.",
-        "Aapki {brand} delivery nahi ho payi. Din aur time (subah/dopahar/shaam), sahi address, 'online pay' ya 'return' likhein. Band karne ke liye STOP.",
-        "आपकी {brand} डिलीवरी नहीं हो पाई। दिन और समय, सही पता, 'ऑनलाइन' या 'वापस' लिखें। बंद करने के लिए STOP।",
-        "உங்கள் {brand} டெலிவரி தோல்வியடைந்தது. நாள் மற்றும் நேரம், சரியான முகவரி, 'ஆன்லைன்' அல்லது 'வேண்டாம்' என பதிலளிக்கவும். நிறுத்த STOP.",
+        "Your {brand} delivery failed. You can reply in English, Hindi, Hinglish, Tamil or Kannada — I'll reply in the language you use. Reply with a day and slot (morning/afternoon/evening), a corrected address, 'pay online', or 'return'. Reply STOP to opt out.",
+        "Aapki {brand} delivery nahi ho payi. Aap Hindi, Hinglish, English, Tamil ya Kannada mein reply kar sakte hain — main usi language mein jawab dunga. Din aur time, sahi address, 'online pay' ya 'return' likhein. Band karne ke liye STOP.",
+        "आपकी {brand} डिलीवरी नहीं हो पाई। आप हिंदी, Hinglish, English, தமிழ் या ಕನ್ನಡ में जवाब दे सकते हैं। हम उसी भाषा में जवाब देंगे। दिन और समय, सही पता, 'ऑनलाइन' या 'वापस' लिखें। बंद करने के लिए STOP।",
+        "உங்கள் {brand} டெலிவரி தோல்வியடைந்தது. தமிழ், ಕನ್ನಡ, हिंदी, Hinglish அல்லது English-ல் பதிலளிக்கலாம்; அதே மொழியில் பதிலளிப்போம். நாள் மற்றும் நேரம், சரியான முகவரி, 'ஆன்லைன்' அல்லது 'வேண்டாம்' என பதிலளிக்கவும். நிறுத்த STOP.",
+        "ನಿಮ್ಮ {brand} ಡೆಲಿವರಿ ಆಗಲಿಲ್ಲ. ಕನ್ನಡ, English, Hindi, Hinglish ಅಥವಾ Tamil ನಲ್ಲಿ ಉತ್ತರಿಸಬಹುದು — ನೀವು ಬಳಸುವ ಭಾಷೆಯಲ್ಲೇ ನಾವು ಉತ್ತರಿಸುತ್ತೇವೆ. ದಿನ ಮತ್ತು ಸಮಯ, ಸರಿಯಾದ ವಿಳಾಸ, ಅಥವಾ ಆನ್‌ಲೈನ್ ಪಾವತಿ/ವಾಪಸ್ ಆಯ್ಕೆ ತಿಳಿಸಿ. ನಿಲ್ಲಿಸಲು STOP ಕಳುಹಿಸಿ.",
     ],
     "confirm": [
-        "Please confirm: {x}. (yes/no)",
-        "Confirm karein: {x}. (haan/nahi)",
-        "कृपया पुष्टि करें: {x} (हाँ/नहीं)",
-        "உறுதிப்படுத்தவும்: {x} (ஆம்/இல்லை)",
+        "Please confirm: {x}. Reply YES to confirm or NO to change.",
+        "Confirm karein: {x}. Pakka karne ke liye HAAN, badalne ke liye NAHI bhejein.",
+        "कृपया पुष्टि करें: {x}। पक्का करने के लिए हाँ और बदलने के लिए नहीं लिखें।",
+        "உறுதிப்படுத்தவும்: {x}. உறுதி செய்ய ஆம், மாற்ற இல்லை என பதிலளிக்கவும்.",
+        "ದಯವಿಟ್ಟು ದೃಢೀಕರಿಸಿ: {x}. ಖಚಿತಪಡಿಸಲು ಹೌದು, ಬದಲಾಯಿಸಲು ಇಲ್ಲ ಎಂದು ಉತ್ತರಿಸಿ.",
     ],
     "done": [
-        "Done, it is updated.",
-        "Ho gaya, update kar diya.",
-        "हो गया, अपडेट कर दिया।",
-        "பதிவு செய்யப்பட்டது.",
+        "All set ✅ Your request is updated. Thank you!",
+        "Ho gaya ✅ Aapki request update ho gayi. Dhanyavaad!",
+        "हो गया ✅ आपका अनुरोध अपडेट कर दिया गया है। धन्यवाद!",
+        "முடிந்தது ✅ உங்கள் கோரிக்கை புதுப்பிக்கப்பட்டது. நன்றி!",
+        "ಆಯಿತು ✅ ನಿಮ್ಮ ವಿನಂತಿಯನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ. ಧನ್ಯವಾದಗಳು!",
     ],
     "pin": [
         "That pincode is invalid or not serviceable. Please check the 6-digit pincode and send it again.",
         "Yeh pincode galat hai ya serviceable nahi hai. 6-digit pincode dobara bhejein.",
         "यह पिनकोड गलत है या यहाँ डिलीवरी उपलब्ध नहीं है। कृपया 6 अंकों का पिनकोड दोबारा भेजें।",
         "இந்த பின்கோடு தவறானது அல்லது சேவை கிடைக்கவில்லை. 6 இலக்க பின்கோடை மீண்டும் அனுப்பவும்.",
+        "ಈ ಪಿನ್‌ಕೋಡ್ ಸರಿಯಿಲ್ಲ ಅಥವಾ ಡೆಲಿವರಿ ಲಭ್ಯವಿಲ್ಲ. 6 ಅಂಕಿಯ ಪಿನ್‌ಕೋಡ್ ಮತ್ತೆ ಕಳುಹಿಸಿ.",
     ],
     "address": [
         "Please send your complete corrected address, including the street, area, city and 6-digit pincode.",
         "Apna poora sahi address bhejein: street, area, city aur 6-digit pincode.",
         "कृपया पूरा सही पता भेजें: सड़क, क्षेत्र, शहर और 6 अंकों का पिनकोड।",
         "சரியான முழு முகவரியை அனுப்பவும்: தெரு, பகுதி, நகரம் மற்றும் 6 இலக்க பின்கோடு.",
+        "ದಯವಿಟ್ಟು ಪೂರ್ಣ ಸರಿಯಾದ ವಿಳಾಸ ಕಳುಹಿಸಿ: ರಸ್ತೆ, ಪ್ರದೇಶ, ನಗರ ಮತ್ತು 6 ಅಂಕಿಯ ಪಿನ್‌ಕೋಡ್.",
     ],
     "promise": [
         "I can't offer refunds or discounts. I can arrange a re-attempt or a return.",
         "Refund ya discount nahi de sakte. Re-attempt ya return kar sakte hain.",
         "रिफंड या छूट नहीं दे सकते। दोबारा डिलीवरी या वापसी हो सकती है।",
         "பணத்திருப்பி அல்லது தள்ளுபடி தர இயலாது. மீண்டும் டெலிவரி அல்லது திருப்பி அனுப்பலாம்.",
+        "ಕ್ಷಮಿಸಿ, ರಿಫಂಡ್ ಅಥವಾ ರಿಯಾಯಿತಿ ನೀಡಲು ಸಾಧ್ಯವಿಲ್ಲ. ಮತ್ತೆ ಡೆಲಿವರಿ ಅಥವಾ ವಾಪಸ್ ವ್ಯವಸ್ಥೆ ಮಾಡಬಹುದು.",
     ],
     "bye": [
         "Sorry for the trouble. Our team is available if you need help.",
         "Pareshani ke liye sorry. Zarurat ho toh hamari team se baat karein.",
         "परेशानी के लिए क्षमा करें। ज़रूरत हो तो हमारी टीम से संपर्क करें।",
         "சிரமத்திற்கு வருந்துகிறோம். தேவைப்பட்டால் எங்கள் குழுவை தொடர்பு கொள்ளவும்.",
+        "ತೊಂದರೆಗೆ ಕ್ಷಮಿಸಿ. ಸಹಾಯ ಬೇಕಿದ್ದರೆ ನಮ್ಮ ತಂಡವನ್ನು ಸಂಪರ್ಕಿಸಿ.",
     ],
     "remind": [
         "Reminder: your delivery is waiting. Please reply if you would like to arrange another attempt.",
         "Reminder: aapki delivery ruki hai. Re-attempt chahiye toh reply karein.",
         "रिमाइंडर: आपकी डिलीवरी रुकी हुई है। दोबारा डिलीवरी चाहिए तो जवाब दें।",
         "நினைவூட்டல்: உங்கள் டெலிவரி காத்திருக்கிறது. மீண்டும் டெலிவரி தேவைப்பட்டால் பதிலளிக்கவும்.",
+        "ನೆನಪೋಲೆ: ನಿಮ್ಮ ಡೆಲಿವರಿ ಬಾಕಿ ಇದೆ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಬೇಕಿದ್ದರೆ ಉತ್ತರಿಸಿ.",
     ],
     "stop": [
         "You are opted out. We will not message you again.",
         "Aapko ab message nahi aayega.",
         "अब आपको संदेश नहीं भेजा जाएगा।",
         "இனி செய்தி அனுப்பப்படாது.",
+        "ಇನ್ನು ಮುಂದೆ ನಿಮಗೆ ಸಂದೇಶ ಕಳುಹಿಸುವುದಿಲ್ಲ.",
     ],
     "slot": [
         "Which time works: morning, afternoon or evening?",
         "Kaunsa time theek rahega: subah, dopahar ya shaam?",
         "कौन सा समय ठीक रहेगा: सुबह, दोपहर या शाम?",
         "எந்த நேரம் வசதி: காலை, மதியம் அல்லது மாலை?",
+        "ಯಾವ ಸಮಯ ಅನುಕೂಲ: ಬೆಳಿಗ್ಗೆ, ಮಧ್ಯಾಹ್ನ ಅಥವಾ ಸಂಜೆ?",
     ],
     "day": [
         "Which day: today, tomorrow or day after?",
         "Kaunsa din: aaj, kal ya parso?",
         "कौन सा दिन: आज, कल या परसों?",
         "எந்த நாள்: இன்று, நாளை அல்லது நாளை மறுநாள்?",
+        "ಯಾವ ದಿನ: ಇಂದು, ನಾಳೆ ಅಥವಾ ನಾಡಿದ್ದು?",
     ],
     "date": [
         "That date is unavailable. Choose a date within the next 3 days, excluding Sunday.",
         "Yeh date available nahi hai. Agle 3 din mein Sunday ke alawa koi date chunein.",
         "यह तारीख उपलब्ध नहीं है। अगले 3 दिनों में रविवार के अलावा कोई तारीख चुनें।",
         "அந்த தேதி கிடைக்கவில்லை. ஞாயிற்றுக்கிழமை தவிர அடுத்த 3 நாட்களில் ஒரு தேதியைத் தேர்ந்தெடுக்கவும்.",
+        "ಆ ದಿನ ಲಭ್ಯವಿಲ್ಲ. ಮುಂದಿನ 3 ದಿನಗಳಲ್ಲಿ (ಭಾನುವಾರ ಬಿಟ್ಟು) ಒಂದು ದಿನ ಆರಿಸಿ.",
     ],
     "retry": [
         "I couldn't complete that update just now. Your request is still pending. Please reply YES to retry or NO to cancel.",
         "Abhi update nahi ho paya. Aapki request pending hai. Dobara try karne ke liye YES ya cancel karne ke liye NO bhejein.",
         "अभी अपडेट पूरा नहीं हो पाया। आपका अनुरोध लंबित है। दोबारा प्रयास के लिए YES या रद्द करने के लिए NO भेजें।",
         "இப்போது புதுப்பிக்க முடியவில்லை. உங்கள் கோரிக்கை நிலுவையில் உள்ளது. மீண்டும் முயற்சிக்க YES அல்லது ரத்து செய்ய NO அனுப்பவும்.",
+        "ಈಗ ನವೀಕರಿಸಲು ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು YES, ರದ್ದುಮಾಡಲು NO ಕಳುಹಿಸಿ.",
     ],
     "human": [
         "A team member is handling this delivery. Your message has been shared with them.",
         "Hamari team aapki delivery dekh rahi hai. Aapka message un tak pahucha diya hai.",
         "हमारी टीम आपकी डिलीवरी देख रही है। आपका संदेश उन्हें भेज दिया गया है।",
         "எங்கள் குழு உங்கள் டெலிவரியை கவனித்து வருகிறது. உங்கள் செய்தி அவர்களிடம் பகிரப்பட்டுள்ளது.",
+        "ನಮ್ಮ ತಂಡದ ಸದಸ್ಯರು ನಿಮ್ಮ ಡೆಲಿವರಿ ನೋಡುತ್ತಿದ್ದಾರೆ. ನಿಮ್ಮ ಸಂದೇಶ ಅವರಿಗೆ ತಲುಪಿದೆ.",
     ],
     "handoff": [
         "Our support team will help with this delivery. Your message has been recorded.",
         "Hamari support team is delivery mein madad karegi. Aapka message note kar liya hai.",
         "हमारी सहायता टीम इस डिलीवरी में मदद करेगी। आपका संदेश दर्ज कर लिया गया है।",
         "எங்கள் ஆதரவு குழு இந்த டெலிவரியில் உதவும். உங்கள் செய்தி பதிவு செய்யப்பட்டது.",
+        "ನಮ್ಮ ತಂಡ ಈ ಡೆಲಿವರಿಗೆ ಸಹಾಯ ಮಾಡುತ್ತದೆ. ನಿಮ್ಮ ಸಂದೇಶ ದಾಖಲಾಗಿದೆ.",
     ],
     "closed": [
         "This delivery conversation is closed. Please contact the seller if you still need help.",
         "Yeh delivery conversation band ho gayi hai. Madad ke liye seller se sampark karein.",
         "यह डिलीवरी बातचीत बंद हो चुकी है। मदद के लिए विक्रेता से संपर्क करें।",
         "இந்த டெலிவரி உரையாடல் முடிக்கப்பட்டது. உதவிக்கு விற்பனையாளரை தொடர்பு கொள்ளவும்.",
+        "ಈ ಸಂಭಾಷಣೆ ಮುಗಿದಿದೆ. ಸಹಾಯ ಬೇಕಿದ್ದರೆ ಮಾರಾಟಗಾರರನ್ನು ಸಂಪರ್ಕಿಸಿ.",
     ],
 }
 
 
+LANGUAGE_PROMPT = (
+    "Welcome! Please choose your preferred language / अपनी भाषा चुनें / "
+    "ನಿಮ್ಮ ಭಾಷೆಯನ್ನು ಆಯ್ಕೆಮಾಡಿ / உங்கள் மொழியைத் தேர்ந்தெடுக்கவும்:\n"
+    "1. English\n2. Hinglish\n3. हिंदी (Hindi)\n"
+    "4. ಕನ್ನಡ (Kannada)\n5. தமிழ் (Tamil)\n"
+    "Reply with a number from 1 to 5."
+)
+
+
+def language_choice(text):
+    """Return the selected language index for an explicit language-menu reply."""
+    value = re.sub(r"[.!。।,\s]+", " ", (text or "").strip().lower()).strip()
+    choices = {
+        "1": 0, "english": 0, "en": 0,
+        "2": 1, "hinglish": 1,
+        "3": 2, "hindi": 2, "हिंदी": 2, "हिन्दी": 2,
+        "4": 4, "kannada": 4, "ಕನ್ನಡ": 4,
+        "5": 3, "tamil": 3, "தமிழ்": 3,
+    }
+    return choices.get(value)
+
+
 def lang(text):
-    if has(text, r"[\u0C80-\u0CFF]"):
+    """Detect a supported customer language; return None when ambiguous.
+
+    Script detection is high-confidence. Romanised Hinglish is detected from
+    common conversational words. Clear English sentences switch to English;
+    greetings, digits, addresses and short confirmations remain neutral.
+    """
+    value = (text or "").strip()
+    if not value:
+        return None
+    if has(value, r"[\u0C80-\u0CFF]"):
         return 4
-    if has(text, r"[\u0B80-\u0BFF]"):
+    if has(value, r"[\u0B80-\u0BFF]"):
         return 3
-    if has(text, r"[\u0900-\u097F]"):
+    if has(value, r"[\u0900-\u097F]"):
         return 2
     if has(
-        text,
-        r"\b(hai|haan|nahi|kal|parso|bhai\w*|karo|bhej|kar|tha|mein)\b",
+        value,
+        r"\b(aapki|aapka|aap|hai|hain|haan|han|nahi|nahin|kal|parso|"
+        r"bhai\w*|karo|karein|bhej|bhejein|kar|tha|thi|mein|mujhe|"
+        r"chahiye|theek|thik|accha|achha|kyunki|kaunsa|kaise|"
+        r"subah|shaam|dopahar|ho gaya|mat bhej)\b",
     ):
         return 1
-    return 0
+    # Greetings and short acknowledgements are language-neutral. In particular,
+    # "hello" should not erase a previously selected Hindi/Kannada preference.
+    if re.fullmatch(r"[\W\d]*(hi|hello|hey|yes|no|y|n|ok|okay|thanks|thank you|👍)[\W\d]*", value, re.I):
+        return None
+    if guardrails.looks_like_address(value):
+        return None
+    # A non-Hinglish Latin-script sentence is treated as English. This lets a
+    # customer switch from a TMS default language simply by writing in English.
+    if re.search(r"[A-Za-z]", value):
+        return 0
+    return None
+
+
+def update_customer_language(conversation, text):
+    """Persist a language only when the latest customer message identifies it."""
+    detected = lang(text)
+    if detected is not None:
+        conversation["lang"] = detected
+        conversation["language_source"] = "customer"
+    return detected
 
 
 WEEKDAYS = {
@@ -324,12 +393,13 @@ KANNADA = {'confirm': 'ದಯವಿಟ್ಟು ದೃಢೀಕರಿಸಿ: {x}
 
 # Kannada is language index 4.
 for _key, _text in KANNADA.items():
+    if _key in {"ask", "confirm"}:
+        continue
     M[_key].append(_text)
-M["done"][0] = "All set ✅ Your request is updated. Thank you!"
 M["confirm"][0] = "Please confirm: *{x}*\nReply *YES* to confirm or *NO* to change."
 M["help"] = [
     "Sorry, I didn't get that. For your delivery, you can reply like *tomorrow evening* or *Monday 10:30 am*, send a new address, or type *cancel*.",
-    "Maaf kijiye, samajh nahi aaya. Delivery ke liye *kal shaam* jaisa likhein, naya address bhejein, ya *cancel* likhein.",
+    "Maaf kijiye, samajh nahi aaya. Aap Hindi, Hinglish, English, Tamil ya Kannada mein reply kar sakte hain. Delivery ke liye *kal shaam* jaisa likhein, naya address bhejein, ya *cancel* likhein.",
     "माफ़ कीजिए, समझ नहीं आया। डिलीवरी के लिए *कल शाम* जैसा लिखें, नया पता भेजें या *वापस* लिखें।",
     "மன்னிக்கவும், புரியவில்லை. *நாளை மாலை* என அனுப்பவும், புதிய முகவரி அனுப்பவும் அல்லது *வேண்டாம்* என எழுதவும்.",
     "ಕ್ಷಮಿಸಿ, ಅರ್ಥವಾಗಲಿಲ್ಲ. ಡೆಲಿವರಿಗಾಗಿ *ನಾಳೆ ಸಂಜೆ* ಎಂದು ಬರೆಯಿರಿ, ಹೊಸ ವಿಳಾಸ ಕಳುಹಿಸಿ ಅಥವಾ *ಬೇಡ* ಎಂದು ಬರೆಯಿರಿ.",
@@ -397,8 +467,12 @@ async def say(conversation, key, **kwargs):
     language = language if language in range(5) else 0
     conversation["lang"] = language
     conversation.setdefault("timeline", []).append(("agent", key))
+    if key == "language":
+        return [{"text": LANGUAGE_PROMPT}]
     if key == "ask":
-        return [{"text": opening(conversation, kwargs.get("brand") or "your")}]
+        if conversation.get("reason_code") in WHY:
+            return [{"text": opening(conversation, kwargs.get("brand") or "your")}]
+        return [{"text": M["ask"][language].format(brand=kwargs.get("brand") or "your")}]
     return [{"text": M[key][language].format(**kwargs)}]
 
 
@@ -419,7 +493,7 @@ def is_stop(text):
     )
 
 
-YES = r"yes|yeah|yep|y|haan|han|ha|ji|ok|okay|correct|confirm|confirmed|sure|please|plz|sahi|theek|thik|hai|bilkul|sari|aama|👍|हाँ|हां|जी|ठीक|है|सही|ஆம்|ஆமாம்|சரி|haudu|houdu|ಹೌದು|ಸರಿ|ಓಕೆ"
+YES = r"yes|yeah|yep|y|haan|han|ha|ji|ok|okay|correct|confirm|confirmed|sure|please|plz|sahi|theek|thik|hai|bilkul|sari|aama|👍|हाँ|हां|जी|ठीक|है|सही|ஆம்|ஆமாம்|சரி|haudu|houdu|ಹೌದು|ಎಸ್|ಸರಿ|ಓಕೆ"
 NO = r"no|nope|n|nahi|nahin|नहीं|இல்லை|வேண்டாம்|ಇಲ್ಲ|ಬೇಡ|illa|beda"
 
 
@@ -450,7 +524,10 @@ async def check_pincode(tms, code):
 
 async def act_on(conversation, decision, text):
     """Turn a model decision into a validated, confirmable step."""
-    conversation["lang"] = LANGUAGES[decision["language"]]
+    # Language returned by the model is a fallback only. A language detected
+    # directly from the customer's message is authoritative.
+    if conversation.get("language_source") != "customer":
+        conversation["lang"] = LANGUAGES[decision["language"]]
     action = decision["action"]
     # Dates and times the customer wrote are read by code and beat the model's guess.
     said_date, date_given = parse_requested_date(text)
@@ -496,7 +573,13 @@ async def act_on(conversation, decision, text):
         conversation["status"] = "handoff"
         return await say(conversation, "handoff")
     reply = guardrails.safe_reply(decision["reply"])
-    return [{"text": reply}] if reply else await say(conversation, "help")
+    if reply:
+        # Do not emit an unverified model reply in a different language from
+        # the customer's detected language. Reviewed templates are safer.
+        if conversation.get("language_source") == "customer":
+            return await say(conversation, "help")
+        return [{"text": reply}]
+    return await say(conversation, "help")
 
 
 async def handle(conversation, text, tms):
@@ -539,11 +622,38 @@ async def handle(conversation, text, tms):
         conversation["timeline"].append(("guardrail", "blocked_input"))
         return await say(conversation, "help")
 
-    # Update language when the customer uses a detectable non-English language.
-    if has(text, r"[\u0B80-\u0BFF\u0900-\u097F\u0C80-\u0CFF]") or lang(text) == 1:
-        conversation["lang"] = lang(text)
+    # New conversations require an explicit language choice before NDR details.
+    # Do not parse a date, address, or confirmation until the customer selects one.
+    if conversation.get("language_selected") is False:
+        selected = language_choice(text)
+        if selected is None:
+            return [{"text": LANGUAGE_PROMPT}]
+        conversation["lang"] = selected
+        conversation["language_source"] = "customer"
+        conversation["language_selected"] = True
+        return await say(conversation, "ask", brand=conversation.get("brand", "your"))
 
+    # STOP must be recognized before transliteration or language handling.
+    # For normal messages, convert Kannada-keyboard English spellings before
+    # detecting the customer's preferred language.
+    # (This block follows guardrail validation.)
+    # Convert English words entered through a Kannada transliteration
+    # keyboard before parsing. A changed Kannada-script transliteration still
+    # expresses a Kannada preference even though its parsed words are Latin.
+    original_text = text
     text = english_words(text)
+    if text != original_text and has(original_text, r"[\u0C80-\u0CFF]"):
+        conversation["lang"] = 4
+        conversation["language_source"] = "customer"
+    else:
+        # Customer language takes precedence over TMS defaults and model guesses.
+        # Neutral replies, addresses and numeric inputs retain the last choice.
+        update_customer_language(conversation, text)
+
+    # A greeting is a first-contact/help request, not an AI intent query. Reply
+    # with the reviewed welcome template in the customer's saved language.
+    if re.fullmatch(r"[\W]*(hi|hello|hey|good morning|good afternoon|good evening)[\W]*", text, re.I):
+        return await say(conversation, "ask", brand=conversation.get("brand", "your"))
 
     # Handle abusive messages politely and close the automated conversation.
     if has(
