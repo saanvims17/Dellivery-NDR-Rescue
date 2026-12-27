@@ -534,12 +534,26 @@ def _normalise_confirmation(text):
 
 
 def is_yes(text):
-    return _normalise_confirmation(text) in YES_ALIASES
+    """Accept an explicit affirmative, optionally followed by clear agreement.
 
+    A leading affirmative is required. Words such as "sure", "correct" or
+    "please" never authorize a write on their own.
+    """
+    value = _normalise_confirmation(text)
+    if value in YES_ALIASES:
+        return True
 
-def is_no(text):
-    return _normalise_confirmation(text) in NO_ALIASES
+    tokens = value.split()
+    if not tokens or tokens[0] not in YES_ALIASES:
+        return False
 
+    # Common natural confirmations across supported languages:
+    # "Yes, correct", "Haan sahi hai", "हाँ, सही है", "ஆம், சரி".
+    allowed_followers = {
+        "correct", "right", "bilkul", "sahi", "hai", "theek", "thik",
+        "சரி", "ಹೌದು", "ಸರಿ",
+    }
+    return all(token in allowed_followers for token in tokens[1:])
 
 async def check_pincode(tms, code):
     """Fail closed: an absent or unclear serviceability response is not approval."""
