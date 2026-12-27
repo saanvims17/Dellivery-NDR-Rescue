@@ -333,48 +333,70 @@ def parse_iso_date(value):
     return (date if 0 <= days <= 3 and date.weekday() != 6 else None), True
 
 
+CITY_ALIASES = {
+    "bengaluru": ("bengaluru", "bangalore", "ಬೆಂಗಳೂರು", "ಬೆಂಗಳೂರ"),
+    "mumbai": ("mumbai", "bombay", "ಮುಂಬೈ", "मुंबई"),
+    "pune": ("pune", "ಪುಣೆ", "पुणे"),
+    "chennai": ("chennai", "சென்னை", "चेन्नई"),
+    "hyderabad": ("hyderabad", "హైదరాబాద్", "हैदराबाद"),
+    "delhi": ("delhi", "नई दिल्ली", "दिल्ली"),
+    "kolkata": ("kolkata", "calcutta", "কলকাতা", "कोलकाता"),
+    "ahmedabad": ("ahmedabad", "અમદાવાદ", "अहमदाबाद"),
+}
+
+CITY_PIN_PREFIXES = {
+    "bengaluru": ("56",), "mumbai": ("40",), "pune": ("41",),
+    "chennai": ("60",), "hyderabad": ("50",), "delhi": ("11",),
+    "kolkata": ("70",), "ahmedabad": ("38",),
+}
+
+
+def _canonical_city(value):
+    folded = (value or "").strip().casefold().strip(" .")
+    for canonical, aliases in CITY_ALIASES.items():
+        if folded in {alias.casefold() for alias in aliases}:
+            return canonical
+    return ""
+
+
+def address_city_pincode_conflict(city, pincode):
+    """Detect obvious city/PIN-prefix contradictions; never infer a city."""
+    prefixes = CITY_PIN_PREFIXES.get(_canonical_city(city))
+    return bool(prefixes and pincode and not pincode.startswith(prefixes))
+
+
 def parse_address(text):
-    """Extract address text and an optional landmark from a customer message."""
+    """Extract address text, landmark and an explicitly supplied city."""
+    text = plain_digits(text or "")
     text = re.sub(
-        r"^.*?(wrong\. it is|galat hai\.|missing tha\.|full address:|"
-        r"गलत है[।.]|தவறு\.)\s*",
+        r"^.*?(wrong\\. it is|galat hai\\.|missing tha\\.|full address:|"
+        r"गलत है[।.]|தவறு\\.)\\s*",
         "",
         text,
         flags=re.I,
     )
-
-    address_parts = []
-    landmark = ""
-
+    address_parts, landmark, city = [], "", ""
     for part in (part.strip() for part in text.split(",")):
         if not part:
             continue
-
         part = re.sub(
-            r"(?:\b(?:pin\s?code|pin)\b|पिनकोड|பின்கோடு)?\s*(?:is)?\s*[:\-]?\s*(?<!\d)\d{5,6}(?!\d)",
+            r"(?:\\b(?:pin\\s?code|pin)\\b|पिनकोड|பின்கோடு)?\\s*(?:is)?\\s*[:\\-]?\\s*(?<!\\d)\\d{5,6}(?!\\d)",
             "", part, flags=re.I,
         ).strip(" -:.")
         if not part:
             continue
-
-        if has(
-            part,
-            r"^near\b|^landmark\b|ke paas|के पास|அருகில்",
-        ):
+        detected_city = _canonical_city(part)
+        if detected_city:
+            city = detected_city
+            continue
+        if has(part, r"^near\\b|^landmark\\b|ke paas|के पास|அருகில்|ಹತ್ತಿರ|ಸಮೀಪ"):
             landmark = re.sub(
-                r"^(near|landmark)\s*|ke paas|के पास|அருகில்",
-                "",
-                part,
-                flags=re.I,
+                r"^(near|landmark)\\s*|ke paas|के पास|அருகில்|ಹತ್ತಿರ|ಸಮೀಪ",
+                "", part, flags=re.I,
             ).strip()
         else:
             address_parts.append(part)
-
-    return {
-        "line1": ", ".join(address_parts),
-        "landmark": landmark,
-    }
-
+    return {"line1": ", ".join(address_parts), "landmark": landmark, "city": city}
 
 KANNADA = {'confirm': 'ದಯವಿಟ್ಟು ದೃಢೀಕರಿಸಿ: {x}. ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಉತ್ತರಿಸಿ.',
     'done': 'ಧನ್ಯವಾದಗಳು! ✅ ನಿಮ್ಮ ವಿನಂತಿಯನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ.',
@@ -781,21 +803,28 @@ async def handle(conversation, text, tms):
             return await act_on(conversation, decision, text)
 
     # Corrected address and pincode.
-    pin = re.search(r"(?<!\d)\d{5,6}(?!\d)", text)
+    normalized_text = plain_digits(text)
+    pin = re.search(r"(?<!\\d)\\d{6}(?!\\d)", normalized_text)
 
     if pin:
         address = (
-            parse_address(text)
+            parse_address(normalized_text)
             if text.count(",") >= 2 or has(
-                text, r"road|street|flat|house|nagar|cross|main|block|sector|lane|apartment|गली|सड़क|தெரு")
+                text, r"road|street|flat|house|nagar|cross|main|block|sector|lane|apartment|गली|सड़क|தெரு|ಮನೆ|ರಸ್ತೆ|ವಿಜಯನಗರ")
             else conversation.get("address")
         )
 
         if not address or not address.get("line1", "").strip():
             return await say(conversation, "address")
 
-        conversation["address"] = address
         code = pin.group()
+        supplied_city = address.get("city", "")
+        if supplied_city and address_city_pincode_conflict(supplied_city, code):
+            conversation["address"] = address
+            record_event(conversation, "system", "address_city_pincode_mismatch")
+            return await say(conversation, "address")
+
+        conversation["address"] = address
 
         try:
             serviceable = await check_pincode(tms, code)
@@ -810,7 +839,7 @@ async def handle(conversation, text, tms):
         body = {
             "line1": address["line1"],
             "landmark": address.get("landmark", ""),
-            "city": conversation.get("city", ""),
+            "city": address.get("city") or conversation.get("city", ""),
             "pincode": code,
         }
 
