@@ -717,3 +717,19 @@ def test_customer_phone_and_email_are_masked_in_chat_log():
     saved = conversation["chat"][0]["text"]
     assert "98765" not in saved
     assert "a@b.com" not in saved
+
+
+def test_initial_greeting_is_specific_to_failure_reason_and_offers_language_switch():
+    conversation = make_conversation(reason_code="CUSTOMER_NOT_REACHABLE")
+    output = asyncio.run(handle(conversation, "hello", Fake()))
+    assert "couldn't reach you" in output[0]["text"]
+    assert "4 ಕನ್ನಡ" in output[0]["text"]
+
+
+def test_agent_timeline_events_are_structured_and_timestamped():
+    conversation = make_conversation()
+    asyncio.run(handle(conversation, "tomorrow evening", Fake()))
+    assert conversation["timeline"]
+    assert all(isinstance(event, dict) for event in conversation["timeline"])
+    assert all("category" in event and "detail" in event and "at" in event
+               for event in conversation["timeline"])
