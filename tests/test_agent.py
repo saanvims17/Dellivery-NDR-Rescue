@@ -738,3 +738,54 @@ def test_agent_timeline_events_are_structured_and_timestamped():
     assert all(isinstance(event, dict) for event in conversation["timeline"])
     assert all("category" in event and "detail" in event and "at" in event
                for event in conversation["timeline"])
+
+
+
+# ---------------------------------------------------------
+# Multilingual address parsing and city consistency
+# ---------------------------------------------------------
+
+def test_kannada_address_uses_customer_city_not_stale_shipment_city():
+    conversation = make_conversation(city="Mumbai", lang=4)
+    tms = Fake()
+    message = "ಮನೆ ಸಂಖ್ಯೆ 24, 5ನೇ ಕ್ರಾಸ್, 2ನೇ ಮುಖ್ಯ ರಸ್ತೆ, ವಿಜಯನಗರ, ಬಸ್ ನಿಲ್ದಾಣದ ಹತ್ತಿರ, ಬೆಂಗಳೂರು, 560040"
+    output = asyncio.run(handle(conversation, message, tms))
+    assert conversation["pending"] is not None
+    action, body = conversation["pending"]
+    assert action == "address"
+    assert body["city"] == "bengaluru"
+    assert body["pincode"] == "560040"
+    assert "Mumbai" not in output[0]["text"]
+
+
+def test_kannada_digits_are_normalized_for_pincode():
+    from app.agent import parse_address
+    address = parse_address("ಮನೆ ಸಂಖ್ಯೆ 24, ವಿಜಯನಗರ, ಬೆಂಗಳೂರು, ೫೬೦೦೪೦")
+    assert address["city"] == "bengaluru"
+    assert "ಬೆಂಗಳೂರು" not in address["line1"]
+
+
+def test_city_pincode_mismatch_requires_clarification_before_tms_write():
+    conversation = make_conversation(city="Mumbai", lang=4)
+    tms = Fake()
+    message = "ಮನೆ ಸಂಖ್ಯೆ 24, ವಿಜಯನಗರ, ಬೆಂಗಳೂರು, 400001"
+    output = asyncio.run(handle(conversation, message, tms))
+    assert conversation["pending"] is None
+    assert tms.writes == []
+    assert "address" in output[0]["text"].lower() or "ವಿಳಾಸ" in output[0]["text"]
+
+
+def test_english_explicit_city_overrides_stale_shipment_city():
+    conversation = make_conversation(city="Mumbai")
+    tms = Fake()
+    output = asyncio.run(handle(conversation, "24 MG Road, Indiranagar, Bengaluru, 560038", tms))
+    assert conversation["pending"][0] == "address"
+    assert conversation["pending"][1]["city"] == "bengaluru"
+    assert "Mumbai" not in output[0]["text"]
+
+
+def test_address_without_explicit_city_retains_existing_city():
+    conversation = make_conversation(city="Pune")
+    tms = Fake()
+    asyncio.run(handle(conversation, "24 MG Road, 560001", tms))
+    assert conversation["pending"][1]["city"] == "Pune"
