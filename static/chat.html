@@ -185,9 +185,23 @@
             class="primary">Send</button></form>
 </div>
 <script>
-    const u = "/api/chat/" + encodeURIComponent(new URLSearchParams(location.search).get("c"));
-    const load = async () => { const r = await fetch(u); if (r.ok) bubbles(await r.json()) };
-    const send = async text => { if (!text.trim()) return; await fetch(u, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }); load() };
+    const params = new URLSearchParams(location.search);
+    const u = "/api/chat/" + encodeURIComponent(params.get("c"));
+    const token = new URLSearchParams(location.hash.slice(1)).get("token") || "";
+    const headers = { "Content-Type": "application/json", "X-Chat-Token": token };
+    const load = async () => {
+        const r = await fetch(u, { headers: { "X-Chat-Token": token } });
+        if (r.ok) bubbles(await r.json());
+        else if (r.status === 404 || r.status === 503) {
+            $("f").hidden = true;
+            $("log").replaceChildren(el("div", "This private conversation link is invalid or expired. Please contact the delivery desk.", "m"));
+        }
+    };
+    const send = async text => {
+        if (!text.trim()) return;
+        const r = await fetch(u, { method: "POST", headers, body: JSON.stringify({ text }) });
+        if (r.ok) load();
+    };
     $("quick").append(...["Tomorrow evening", "Pay online", "Yes", "No", "STOP"].map(q => { const b = el("button", q); b.onclick = () => send(q); return b }));
     $("f").onsubmit = e => { e.preventDefault(); send($("t").value); $("t").value = "" }; load(); setInterval(load, 3000);
 </script>
