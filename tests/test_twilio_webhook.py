@@ -104,6 +104,7 @@ def test_twilio_webhook_valid_request_and_duplicate(monkeypatch):
     
             assert first.status_code == 200
             assert "<Response>" in first.text
+            assert "support team" in first.text.lower()
     
             # Twilio retry: same SID must not process the message again.
             duplicate = await client.post(
@@ -141,7 +142,6 @@ def test_twilio_webhook_valid_request_and_duplicate(monkeypatch):
     assert len(saved["chat"]) == 2
     assert saved["chat"][0]["who"] == "customer"
     assert saved["chat"][1]["who"] == "agent"
-    assert "support team" in first.text.lower()
 
     db.close()
     main.CONVERSATION_KEYS.pop(cid, None)
