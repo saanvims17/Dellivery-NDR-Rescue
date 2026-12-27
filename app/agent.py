@@ -1,16 +1,14 @@
 
-"""Rule-based multilingual NDR rescue agent.
-
-No LLM is used. Customer messages are not sent to an external model.
-Only message categories are recorded in the conversation timeline.
-"""
+"""Multilingual NDR rescue agent: LLM understanding, deterministic control."""
 
 import hashlib
 import hmac
 import re
 from datetime import datetime, timedelta, timezone
 
-from .intent import classify_intent
+from . import guardrails
+from .intent import LANGUAGES, decide
+from .translit import english_words
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -200,6 +198,28 @@ def clock_slot(text):
     return slot, f"{hour:02d}:{minute}"
 
 
+def explicit_date_offset(text, today):
+    """Days until a date written as 29, 29th, 29 December or 29/12."""
+    month = None
+    match = (re.search(r"(?<!\d)(\d{1,2})\s*(?:st|nd|rd|th)?\s*(dec\w*|jan\w*)", text)
+             or re.search(r"(?<![\d:])(\d{1,2})/(\d{1,2})(?![\d:])", text))
+    if match:
+        month = (12 if match.group(2).startswith("dec") else
+                 1 if match.group(2).startswith("jan") else int(match.group(2)))
+    else:
+        match = (re.fullmatch(r"\s*(?:on\s+)?(\d{1,2})(?:st|nd|rd|th)?\s*", text)
+                 or (not re.search(r"cross|main|road|floor|block|street", text)
+                     and re.search(r"(?<!\d)(\d{1,2})(?:st|nd|rd|th)\b", text)))
+    if not match or not 1 <= int(match.group(1)) <= 31:
+        return None
+    day = int(match.group(1))
+    for offset in range(62):
+        date = today + timedelta(days=offset)
+        if date.day == day and month in (None, date.month):
+            return offset
+    return 99
+
+
 def parse_requested_date(text, today=None):
     """Parse a requested delivery date within the next 3 days."""
     today = today or datetime.now(IST).date()
@@ -220,6 +240,9 @@ def parse_requested_date(text, today=None):
                 break
 
     if offset is None:
+        offset = explicit_date_offset(text, today)
+
+    if offset is None:
         return None, False
 
     requested = today + timedelta(days=offset)
@@ -228,6 +251,16 @@ def parse_requested_date(text, today=None):
         return None, True
 
     return requested, True
+
+
+def parse_iso_date(value):
+    """Validate a model-suggested date against the delivery window."""
+    try:
+        date = datetime.strptime(value, "%Y-%m-%d").date()
+    except (TypeError, ValueError):
+        return None, False
+    days = (date - datetime.now(IST).date()).days
+    return (date if 0 <= days <= 3 and date.weekday() != 6 else None), True
 
 
 def parse_address(text):
@@ -415,6 +448,57 @@ async def check_pincode(tms, code):
     return response.get("serviceable") is True
 
 
+async def act_on(conversation, decision, text):
+    """Turn a model decision into a validated, confirmable step."""
+    conversation["lang"] = LANGUAGES[decision["language"]]
+    action = decision["action"]
+    # Dates and times the customer wrote are read by code and beat the model's guess.
+    said_date, date_given = parse_requested_date(text)
+    if action == "answer" and date_given:
+        action = "reattempt"
+
+    if action == "prepaid":
+        return await propose(conversation, "payment-mode", {"mode": "prepaid"}, PAY[conversation["lang"]])
+    if action == "cancel":
+        return await propose(conversation, "rto", {"reason": "customer declined"}, CANCEL[conversation["lang"]])
+    if action == "change_address":
+        return await say(conversation, "address")
+    if action == "refund_or_discount":
+        return await say(conversation, "promise")
+    if action == "human":
+        conversation.update(status="handoff", pending=None)
+        return await say(conversation, "handoff")
+    if action == "abusive":
+        conversation.update(status="closed", pending=None)
+        return await say(conversation, "bye")
+
+    if action == "reattempt":
+        partial = conversation.get("partial") or {}
+        if date_given:
+            date, given = said_date, True
+        else:
+            date, given = parse_iso_date(decision["date_iso"] or partial.get("date"))
+        if given and date is None:
+            return await say(conversation, "date")
+        asked_slot, asked_time = clock_slot(text)
+        slot = decision["slot"] or asked_slot or partial.get("slot")
+        if date and slot:
+            note = "customer request" + (f", prefers {asked_time}" if asked_time else "")
+            return await propose(
+                conversation, "reattempt", {"date": str(date), "slot": slot, "note": note},
+                slot_label(date, slot, conversation["lang"]))
+        conversation["partial"] = {"date": str(date) if date else None, "slot": slot}
+        return await say(conversation, "slot" if date else "day" if slot else "ask",
+                         brand=conversation.get("brand", "your"))
+
+    conversation["unclear"] = conversation.get("unclear", 0) + 1
+    if conversation["unclear"] >= 3:
+        conversation["status"] = "handoff"
+        return await say(conversation, "handoff")
+    reply = guardrails.safe_reply(decision["reply"])
+    return [{"text": reply}] if reply else await say(conversation, "help")
+
+
 async def handle(conversation, text, tms):
     text = plain_digits((text or "").strip())
 
@@ -450,9 +534,16 @@ async def handle(conversation, text, tms):
     if conversation.get("status") != "open":
         return []
 
+    text = guardrails.clean(text)
+    if len(text) > guardrails.MAX_INPUT or guardrails.is_injection(text):
+        conversation["timeline"].append(("guardrail", "blocked_input"))
+        return await say(conversation, "help")
+
     # Update language when the customer uses a detectable non-English language.
     if has(text, r"[\u0B80-\u0BFF\u0900-\u097F\u0C80-\u0CFF]") or lang(text) == 1:
         conversation["lang"] = lang(text)
+
+    text = english_words(text)
 
     # Handle abusive messages politely and close the automated conversation.
     if has(
@@ -515,6 +606,17 @@ async def handle(conversation, text, tms):
         picked = "morning" if number == "1" else "evening"
         body = {"date": str(day), "slot": picked, "note": "customer request"}
         return await propose(conversation, "reattempt", body, slot_label(day, picked, conversation.get("lang", 0)))
+
+    if (not guardrails.looks_like_address(text)
+            and conversation.get("ai_calls", 0) < guardrails.MAX_AI_CALLS):
+        try:
+            decision = await decide(conversation, text)
+        except Exception:
+            decision = None
+        if decision:
+            conversation["ai_calls"] = conversation.get("ai_calls", 0) + 1
+            conversation["timeline"].append(("ai", decision["action"]))
+            return await act_on(conversation, decision, text)
 
     # Corrected address and pincode.
     pin = re.search(r"(?<!\d)\d{5,6}(?!\d)", text)
@@ -631,57 +733,6 @@ async def handle(conversation, text, tms):
             body,
             slot_label(datetime.strptime(body["date"], "%Y-%m-%d").date(), slot, conversation.get("lang", 0)),
         )
-
-    # AI is a fallback classifier only. All safety checks and deterministic
-    # rules above retain priority; the model cannot execute a TMS action.
-    try:
-        intent = await classify_intent(text)
-    except Exception:
-        intent = None
-
-    if intent and intent.get("confidence", 0) >= 0.90:
-        kind = intent.get("intent")
-
-        if kind == "payment":
-            return await propose(
-                conversation,
-                "payment-mode",
-                {"mode": "prepaid"},
-                "online / prepaid payment",
-            )
-
-        if kind == "return":
-            return await propose(
-                conversation,
-                "rto",
-                {"reason": "customer declined"},
-                "return / cancel",
-            )
-
-        if kind == "reattempt":
-            date_text = intent.get("date_expression") or text
-            requested, recognized = parse_requested_date(date_text)
-            ai_slot = intent.get("slot")
-            selected_slot = (
-                ai_slot if ai_slot in ("morning", "afternoon", "evening")
-                else slot
-            )
-
-            if recognized and requested is None:
-                return await say(conversation, "date")
-
-            if requested is not None and selected_slot:
-                body = {
-                    "date": str(requested),
-                    "slot": selected_slot,
-                    "note": "customer request",
-                }
-                return await propose(
-                    conversation,
-                    "reattempt",
-                    body,
-                    f"{body['date']} {selected_slot}",
-                )
 
     if requested_date is not None or slot:
         conversation["partial"] = {

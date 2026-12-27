@@ -1436,6 +1436,8 @@ async def reminders():
 
 @app.on_event("startup")
 async def boot():
+    model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-6-luna"
+    print("AI agent:", f"ON ({model})" if os.getenv("OPENAI_API_KEY", "").strip() else "OFF (rules only)", flush=True)
     app.state.tasks = [
         asyncio.create_task(reminders()),
     ]
