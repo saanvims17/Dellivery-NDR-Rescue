@@ -22,6 +22,7 @@ def test_reminder_uses_one_outbound_delivery_path(monkeypatch):
         return [{"text": "One reminder"}]
 
     async def fake_push(_conversation, messages):
+        assert saved and saved[0]["reminded"] is True
         pushes.append(messages)
         return "web_only"
 
