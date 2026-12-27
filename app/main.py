@@ -374,24 +374,29 @@ async def push(conversation: dict, texts: list[str]) -> str:
 
 
 def require_tms_key() -> str:
-    if not KEY:
+    """Read the TMS credential at request time, not only at module import.
+
+    Render injects environment variables into each running process at deploy
+    time. Reading the current process environment here also avoids relying on
+    a stale module-level value if configuration is refreshed during runtime.
+    """
+    global KEY
+
+    configured_key = os.environ.get("TMS_KEY")
+    key = configured_key.strip() if configured_key is not None else KEY
+
+    if not key:
         raise HTTPException(
             status_code=503,
             detail="TMS integration is not configured",
         )
 
-    return KEY
+    KEY = key
+    return key
 
 
 def get_conversation_key(cid: str) -> str:
-    key = CONVERSATION_KEYS.get(cid) or KEY
-
-    if not key:
-        raise HTTPException(
-            status_code=503,
-            detail="TMS credentials unavailable for this conversation",
-        )
-
+    key = CONVERSATION_KEYS.get(cid) or require_tms_key()
     return key
 
 
