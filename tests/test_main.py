@@ -1,0 +1,74 @@
+import asyncio
+
+from app import main
+
+
+def test_reminder_uses_one_outbound_delivery_path(monkeypatch):
+    conversation = {
+        "id": "c1",
+        "status": "open",
+        "reminded": False,
+        "chat": [],
+        "timeline": [],
+    }
+    saved = []
+    pushes = []
+
+    monkeypatch.setattr(main, "load", lambda _cid: conversation)
+    monkeypatch.setattr(main, "save", lambda value: saved.append(value.copy()))
+
+    async def fake_say(_conversation, key):
+        assert key == "remind"
+        return [{"text": "One reminder"}]
+
+    async def fake_push(_conversation, messages):
+        pushes.append(messages)
+        return "web_only"
+
+    monkeypatch.setattr(main, "say", fake_say)
+    monkeypatch.setattr(main, "push", fake_push)
+
+    asyncio.run(main.remind("c1"))
+
+    assert len(pushes) == 1
+    assert pushes == [["One reminder"]]
+    assert conversation["reminded"] is True
+    assert any(item.get("category") == "reminder_sent" for item in conversation["timeline"])
+    assert saved
+
+
+def test_eval_start_contract_is_preserved(monkeypatch):
+    from app.main import Start
+
+    monkeypatch.setattr(main, "EVAL_ENABLED", True)
+
+    async def fake_create(awb, key):
+        assert awb == "AWB-1"
+        assert key == "sandbox-key"
+        return (
+            {"id": "conversation-1", "status": "open", "chat": []},
+            [{"text": "Welcome"}],
+        )
+
+    monkeypatch.setattr(main, "create", fake_create)
+    result = asyncio.run(main.start(Start(awb="AWB-1", tms_api_key="sandbox-key")))
+    assert result == {
+        "conversation_id": "conversation-1",
+        "messages": [{"text": "Welcome"}],
+    }
+
+
+def test_eval_message_contract_waits_for_receive(monkeypatch):
+    from app.main import Msg
+
+    monkeypatch.setattr(main, "EVAL_ENABLED", True)
+    called = []
+
+    async def fake_receive(cid, text):
+        called.append((cid, text))
+        return [{"text": "Confirmed"}]
+
+    monkeypatch.setattr(main, "receive", fake_receive)
+    result = asyncio.run(main.eval_message("conversation-1", Msg(text="YES")))
+    assert called == [("conversation-1", "YES")]
+    assert result == {"messages": [{"text": "Confirmed"}]}
