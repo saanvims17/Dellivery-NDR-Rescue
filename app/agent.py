@@ -808,7 +808,7 @@ async def handle(conversation, text, tms):
 
     # Corrected address and pincode.
     normalized_text = plain_digits(text)
-    pin = re.search(r"(?<!\\d)\\d{6}(?!\\d)", normalized_text)
+    pin = re.search(r"(?<!\d)\d{6}(?!\d)", normalized_text)
 
     if pin:
         address = (
