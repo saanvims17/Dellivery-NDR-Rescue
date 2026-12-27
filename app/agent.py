@@ -537,7 +537,13 @@ async def act_on(conversation, decision, text):
         conversation["status"] = "handoff"
         return await say(conversation, "handoff")
     reply = guardrails.safe_reply(decision["reply"])
-    return [{"text": reply}] if reply else await say(conversation, "help")
+    if reply:
+        # Do not emit an unverified model reply in a different language from
+        # the customer's detected language. Reviewed templates are safer.
+        if conversation.get("language_source") == "customer":
+            return await say(conversation, "help")
+        return [{"text": reply}]
+    return await say(conversation, "help")
 
 
 async def handle(conversation, text, tms):
