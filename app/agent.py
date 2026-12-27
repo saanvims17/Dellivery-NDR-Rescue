@@ -40,10 +40,10 @@ def valid_webhook_signature(secret, body, signature):
 # Language indexes: English, Hinglish, Hindi, Tamil.
 M = {
     "ask": [
-        "Your {brand} delivery failed. Reply with a day and slot (morning/afternoon/evening), a corrected address, 'pay online', or 'return'. Reply STOP to opt out.",
-        "Aapki {brand} delivery nahi ho payi. Din aur time (subah/dopahar/shaam), sahi address, 'online pay' ya 'return' likhein. Band karne ke liye STOP.",
-        "आपकी {brand} डिलीवरी नहीं हो पाई। दिन और समय, सही पता, 'ऑनलाइन' या 'वापस' लिखें। बंद करने के लिए STOP।",
-        "உங்கள் {brand} டெலிவரி தோல்வியடைந்தது. நாள் மற்றும் நேரம், சரியான முகவரி, 'ஆன்லைன்' அல்லது 'வேண்டாம்' என பதிலளிக்கவும். நிறுத்த STOP.",
+        "Your {brand} delivery failed. You can reply in English, Hindi, Hinglish, Tamil or Kannada — I'll reply in the language you use. Reply with a day and slot (morning/afternoon/evening), a corrected address, 'pay online', or 'return'. Reply STOP to opt out.",
+        "Aapki {brand} delivery nahi ho payi. Aap Hindi, Hinglish, English, Tamil ya Kannada mein reply kar sakte hain — main usi language mein jawab dunga. Din aur time, sahi address, 'online pay' ya 'return' likhein. Band karne ke liye STOP.",
+        "आपकी {brand} डिलीवरी नहीं हो पाई। आप हिंदी, Hinglish, English, தமிழ் या ಕನ್ನಡ में जवाब दे सकते हैं। हम उसी भाषा में जवाब देंगे। दिन और समय, सही पता, 'ऑनलाइन' या 'वापस' लिखें। बंद करने के लिए STOP।",
+        "உங்கள் {brand} டெலிவரி தோல்வியடைந்தது. தமிழ், ಕನ್ನಡ, हिंदी, Hinglish அல்லது English-ல் பதிலளிக்கலாம்; அதே மொழியில் பதிலளிப்போம். நாள் மற்றும் நேரம், சரியான முகவரி, 'ஆன்லைன்' அல்லது 'வேண்டாம்' என பதிலளிக்கவும். நிறுத்த STOP.",
     ],
     "confirm": [
         "Please confirm: {x}. (yes/no)",
@@ -139,18 +139,39 @@ M = {
 
 
 def lang(text):
-    if has(text, r"[\u0C80-\u0CFF]"):
+    """Detect a supported customer language; return None when ambiguous.
+
+    Script detection is high-confidence. Romanised Hinglish is detected from
+    common conversational words. Plain English, digits, addresses and short
+    confirmations remain neutral so they do not overwrite a saved preference.
+    """
+    value = (text or "").strip()
+    if not value:
+        return None
+    if has(value, r"[\u0C80-\u0CFF]"):
         return 4
-    if has(text, r"[\u0B80-\u0BFF]"):
+    if has(value, r"[\u0B80-\u0BFF]"):
         return 3
-    if has(text, r"[\u0900-\u097F]"):
+    if has(value, r"[\u0900-\u097F]"):
         return 2
     if has(
-        text,
-        r"\b(hai|haan|nahi|kal|parso|bhai\w*|karo|bhej|kar|tha|mein)\b",
+        value,
+        r"\b(aapki|aapka|aap|hai|hain|haan|han|nahi|nahin|kal|parso|"
+        r"bhai\w*|karo|karein|bhej|bhejein|kar|tha|thi|mein|mujhe|"
+        r"chahiye|theek|thik|accha|achha|kyunki|kaunsa|kaise|"
+        r"subah|shaam|dopahar|ho gaya|mat bhej)\b",
     ):
         return 1
-    return 0
+    return None
+
+
+def update_customer_language(conversation, text):
+    """Persist a language only when the latest customer message identifies it."""
+    detected = lang(text)
+    if detected is not None:
+        conversation["lang"] = detected
+        conversation["language_source"] = "customer"
+    return detected
 
 
 WEEKDAYS = {
@@ -450,7 +471,10 @@ async def check_pincode(tms, code):
 
 async def act_on(conversation, decision, text):
     """Turn a model decision into a validated, confirmable step."""
-    conversation["lang"] = LANGUAGES[decision["language"]]
+    # Language returned by the model is a fallback only. A language detected
+    # directly from the customer's message is authoritative.
+    if conversation.get("language_source") != "customer":
+        conversation["lang"] = LANGUAGES[decision["language"]]
     action = decision["action"]
     # Dates and times the customer wrote are read by code and beat the model's guess.
     said_date, date_given = parse_requested_date(text)
@@ -539,9 +563,10 @@ async def handle(conversation, text, tms):
         conversation["timeline"].append(("guardrail", "blocked_input"))
         return await say(conversation, "help")
 
-    # Update language when the customer uses a detectable non-English language.
-    if has(text, r"[\u0B80-\u0BFF\u0900-\u097F\u0C80-\u0CFF]") or lang(text) == 1:
-        conversation["lang"] = lang(text)
+    # The customer's latest clearly identifiable language takes precedence over
+    # the initial TMS preference and any model guess. Short replies/digits keep
+    # the previous preference.
+    detected_language = update_customer_language(conversation, text)
 
     text = english_words(text)
 
