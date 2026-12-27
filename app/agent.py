@@ -54,10 +54,11 @@ M = {
         "ದಯವಿಟ್ಟು ದೃಢೀಕರಿಸಿ: {x}. ಖಚಿತಪಡಿಸಲು ಹೌದು, ಬದಲಾಯಿಸಲು ಇಲ್ಲ ಎಂದು ಉತ್ತರಿಸಿ.",
     ],
     "done": [
-        "Done, it is updated.",
-        "Ho gaya, update kar diya.",
-        "हो गया, अपडेट कर दिया।",
-        "பதிவு செய்யப்பட்டது.",
+        "All set ✅ Your request is updated. Thank you!",
+        "Ho gaya ✅ Aapki request update ho gayi. Dhanyavaad!",
+        "हो गया ✅ आपका अनुरोध अपडेट कर दिया गया है। धन्यवाद!",
+        "முடிந்தது ✅ உங்கள் கோரிக்கை புதுப்பிக்கப்பட்டது. நன்றி!",
+        "ಆಯಿತು ✅ ನಿಮ್ಮ ವಿನಂತಿಯನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ. ಧನ್ಯವಾದಗಳು!",
     ],
     "pin": [
         "That pincode is invalid or not serviceable. Please check the 6-digit pincode and send it again.",
@@ -350,7 +351,6 @@ for _key, _text in KANNADA.items():
     if _key in {"ask", "confirm"}:
         continue
     M[_key].append(_text)
-M["done"][0] = "All set ✅ Your request is updated. Thank you!"
 M["confirm"][0] = "Please confirm: *{x}*\nReply *YES* to confirm or *NO* to change."
 M["help"] = [
     "Sorry, I didn't get that. For your delivery, you can reply like *tomorrow evening* or *Monday 10:30 am*, send a new address, or type *cancel*.",
