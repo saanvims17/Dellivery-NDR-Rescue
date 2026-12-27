@@ -367,7 +367,7 @@ for _key, _text in KANNADA.items():
 M["confirm"][0] = "Please confirm: *{x}*\nReply *YES* to confirm or *NO* to change."
 M["help"] = [
     "Sorry, I didn't get that. For your delivery, you can reply like *tomorrow evening* or *Monday 10:30 am*, send a new address, or type *cancel*.",
-    "Maaf kijiye, samajh nahi aaya. Delivery ke liye *kal shaam* jaisa likhein, naya address bhejein, ya *cancel* likhein.",
+    "Maaf kijiye, samajh nahi aaya. Aap Hindi, Hinglish, English, Tamil ya Kannada mein reply kar sakte hain. Delivery ke liye *kal shaam* jaisa likhein, naya address bhejein, ya *cancel* likhein.",
     "माफ़ कीजिए, समझ नहीं आया। डिलीवरी के लिए *कल शाम* जैसा लिखें, नया पता भेजें या *वापस* लिखें।",
     "மன்னிக்கவும், புரியவில்லை. *நாளை மாலை* என அனுப்பவும், புதிய முகவரி அனுப்பவும் அல்லது *வேண்டாம்* என எழுதவும்.",
     "ಕ್ಷಮಿಸಿ, ಅರ್ಥವಾಗಲಿಲ್ಲ. ಡೆಲಿವರಿಗಾಗಿ *ನಾಳೆ ಸಂಜೆ* ಎಂದು ಬರೆಯಿರಿ, ಹೊಸ ವಿಳಾಸ ಕಳುಹಿಸಿ ಅಥವಾ *ಬೇಡ* ಎಂದು ಬರೆಯಿರಿ.",
