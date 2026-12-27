@@ -737,13 +737,37 @@ async def eval_message(cid: str, message: Msg):
 # =========================================================
 
 @app.get("/api/chat/{cid}")
-def chat(cid: str):
+def chat_token(cid: str) -> str:
+    """Derive a customer-chat capability without storing a bearer secret."""
+    if not PHONE_HASH_SECRET:
+        raise HTTPException(status_code=503, detail="Customer chat access is not configured")
+    return hmac.new(
+        PHONE_HASH_SECRET.encode(),
+        ("dellivery-chat-v1:" + cid).encode(),
+        hashlib.sha256,
+    ).hexdigest()
+
+
+def require_chat_access(cid: str, supplied: str) -> None:
+    expected = chat_token(cid)
+    if not supplied or not hmac.compare_digest(expected, supplied):
+        raise HTTPException(status_code=404, detail="Conversation not found")
+
+
+@app.get("/api/chat/{cid}")
+def chat(cid: str, x_chat_token: str = Header(default="", alias="X-Chat-Token")):
+    require_chat_access(cid, x_chat_token)
     conversation = load(cid)
     return conversation["chat"]
 
 
 @app.post("/api/chat/{cid}")
-async def chat_send(cid: str, message: Msg):
+async def chat_send(
+    cid: str,
+    message: Msg,
+    x_chat_token: str = Header(default="", alias="X-Chat-Token"),
+):
+    require_chat_access(cid, x_chat_token)
     output = await receive(cid, message.text)
 
     return {
@@ -827,7 +851,7 @@ def detail(
 
     conversation = load(cid)
 
-    return {
+    result = {
         key: conversation.get(key)
         for key in (
             "id",
@@ -843,6 +867,8 @@ def detail(
             "resolved_at",
         )
     }
+    result["chat_access_token"] = chat_token(cid)
+    return result
 
 
 @app.post("/api/ops/{cid}/{action}")
@@ -1245,8 +1271,7 @@ async def webhook(
 
     raw_body = await request.body()
 
-    token = request.query_params.get("token", "")
-    if not hmac.compare_digest(token.encode(), WEBHOOK_SECRET.encode()) and not valid_webhook_signature(
+    if not valid_webhook_signature(
         WEBHOOK_SECRET,
         raw_body,
         x_webhook_signature,
