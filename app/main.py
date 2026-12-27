@@ -221,6 +221,8 @@ def load(cid: str) -> dict:
         )
 
     conversation = _decode_conversation(result[0])
+    if not result[0].startswith("enc:") and _conversation_cipher():
+        save(conversation)
 
     # Migrate credentials from older database records.
     legacy_key = conversation.pop("key", None)
