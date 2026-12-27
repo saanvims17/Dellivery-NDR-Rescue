@@ -18,15 +18,15 @@ Register `<public URL>/api/webhook?token=<WEBHOOK_SECRET>` with `POST /v1/webhoo
 
 ## Customer language behaviour
 
-On first contact, the agent asks the customer to choose English, Hinglish, Hindi, Kannada or Tamil (reply 1–5 or send the language name). It does not interpret delivery dates, addresses or confirmations until a language is selected. After selection, the agent replies in that language; customers can switch languages during the conversation. Kannada-script YES aliases such as `ಹೌದು` and `ಎಸ್` are accepted for confirmation.
+The initial outbound greeting offers English, Hinglish, Hindi, Kannada or Tamil. Customers may choose 1–5 or simply reply naturally in their language: the first meaningful message is processed immediately, so dates, addresses and confirmations are never discarded while waiting for a menu choice. The agent detects the supported script/language, preserves it across neutral replies, and allows language switching. Action confirmation accepts exact affirmative/negative aliases only; generic acknowledgements such as “please” are not authorization.
 
 Current deterministic template coverage: English, Hinglish, Hindi, Tamil and Kannada. Other languages require adding reviewed translations before the agent claims to support them.
 
 ## Tests
-`python -m pytest` and `python eval.py sample_conversations.jsonl`.
+`python -m pytest -q`. The Python 3.12 GitHub Actions workflow runs the same suite on pushes and pull requests. When the pilot-pack conversation JSONL is available locally, run `python eval.py PATH_TO_CONVERSATIONS.jsonl`; the harness reports outcome accuracy by gold action.
 
 ## WhatsApp configuration
-Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`, `TWILIO_PUBLIC_BASE_URL`, and a stable `PHONE_HASH_SECRET`. For demo TMS events without a valid customer number, set `DEMO_CUSTOMER_PHONE` to the WhatsApp number joined to your Twilio Sandbox. Recipient numbers are encrypted at rest; the same `PHONE_HASH_SECRET` is used for sender matching and recipient encryption, so do not rotate it while conversations are active. Configure the Twilio Sandbox inbound webhook as `https://YOUR_PUBLIC_HOST/webhooks/twilio/whatsapp` (POST). Human takeover replies and reminders are sent through Twilio; automated inbound replies are returned as TwiML.
+Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`, `TWILIO_PUBLIC_BASE_URL`, and a stable `PHONE_HASH_SECRET`. For demo TMS events without a valid customer number, set `DEMO_CUSTOMER_PHONE` to the WhatsApp number joined to your Twilio Sandbox. Recipient numbers are encrypted at rest; the same `PHONE_HASH_SECRET` is used for sender matching and recipient encryption, so do not rotate it while conversations are active. Configure the Twilio Sandbox inbound webhook as `https://YOUR_PUBLIC_HOST/webhooks/twilio/whatsapp` (POST). Human takeover replies and reminders are sent through a single Twilio delivery path; the reminder state is persisted before sending so the application does not schedule a second reminder. Customer chat history masks detected phone numbers, emails, pincodes and address-like messages before persistence.
 
 ## Feature status
 Built: TMS client, LLM agent with guardrails (`python check_ai.py`) and rule fallback, WhatsApp, eval hooks, reminder, opt-out, takeover, metrics, polling, webhook.
