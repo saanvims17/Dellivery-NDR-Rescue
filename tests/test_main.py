@@ -96,3 +96,35 @@ def test_awb_lookup_falls_back_to_documented_shipment_resource():
         ("GET", "/v1/ndr?awb=AWB-2"),
         ("GET_SHIPMENT", "AWB-2"),
     ]
+
+
+
+def test_require_tms_key_reads_environment_at_request_time(monkeypatch):
+    monkeypatch.setattr(main, "KEY", "")
+    monkeypatch.setenv("TMS_KEY", "  refreshed-sandbox-key  ")
+
+    assert main.require_tms_key() == "refreshed-sandbox-key"
+    assert main.KEY == "refreshed-sandbox-key"
+
+
+def test_require_tms_key_rejects_blank_runtime_environment(monkeypatch):
+    from fastapi import HTTPException
+
+    monkeypatch.setattr(main, "KEY", "stale-cached-key")
+    monkeypatch.setenv("TMS_KEY", "   ")
+
+    try:
+        main.require_tms_key()
+    except HTTPException as exc:
+        assert exc.status_code == 503
+        assert exc.detail == "TMS integration is not configured"
+    else:
+        raise AssertionError("blank TMS_KEY must be rejected")
+
+
+def test_conversation_key_falls_back_to_runtime_tms_key(monkeypatch):
+    monkeypatch.setattr(main, "KEY", "")
+    monkeypatch.setattr(main, "CONVERSATION_KEYS", {})
+    monkeypatch.setenv("TMS_KEY", "runtime-sandbox-key")
+
+    assert main.get_conversation_key("missing-conversation") == "runtime-sandbox-key"
