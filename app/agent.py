@@ -369,8 +369,8 @@ def parse_address(text):
     """Extract address text, landmark and an explicitly supplied city."""
     text = plain_digits(text or "")
     text = re.sub(
-        r"^.*?(wrong\\. it is|galat hai\\.|missing tha\\.|full address:|"
-        r"गलत है[।.]|தவறு\\.)\\s*",
+        r"^.*?(wrong\. it is|galat hai\.|missing tha\.|full address:|"
+        r"गलत है[।.]|தவறு\.)\s*",
         "",
         text,
         flags=re.I,
@@ -380,7 +380,7 @@ def parse_address(text):
         if not part:
             continue
         part = re.sub(
-            r"(?:\\b(?:pin\\s?code|pin)\\b|पिनकोड|பின்கோடு)?\\s*(?:is)?\\s*[:\\-]?\\s*(?<!\\d)\\d{5,6}(?!\\d)",
+            r"(?:\b(?:pin\s?code|pin)\b|पिनकोड|பின்கோடு)?\s*(?:is)?\s*[:\-]?\s*(?<!\d)\d{5,6}(?!\d)",
             "", part, flags=re.I,
         ).strip(" -:.")
         if not part:
@@ -389,9 +389,9 @@ def parse_address(text):
         if detected_city:
             city = detected_city
             continue
-        if has(part, r"^near\\b|^landmark\\b|ke paas|के पास|அருகில்|ಹತ್ತಿರ|ಸಮೀಪ"):
+        if has(part, r"^(?:near|landmark)\b|ke paas|के पास|அருகில்|ಹತ್ತಿರ|ಸಮೀಪ|ಹತ್ತಿರದಲ್ಲಿ"):
             landmark = re.sub(
-                r"^(near|landmark)\\s*|ke paas|के पास|அருகில்|ಹತ್ತಿರ|ಸಮೀಪ",
+                r"^(?:near|landmark)\s*|ke paas|के पास|அருகில்|ಹತ್ತಿರ|ಸಮೀಪ|ಹತ್ತಿರದಲ್ಲಿ",
                 "", part, flags=re.I,
             ).strip()
         else:
