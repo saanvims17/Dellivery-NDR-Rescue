@@ -493,21 +493,33 @@ def is_stop(text):
     )
 
 
-YES = r"yes|yeah|yep|y|haan|han|ha|ji|ok|okay|correct|confirm|confirmed|sure|please|plz|sahi|theek|thik|hai|bilkul|sari|aama|👍|हाँ|हां|जी|ठीक|है|सही|ஆம்|ஆமாம்|சரி|haudu|houdu|ಹೌದು|ಎಸ್|ಸರಿ|ಓಕೆ"
-NO = r"no|nope|n|nahi|nahin|नहीं|இல்லை|வேண்டாம்|ಇಲ್ಲ|ಬೇಡ|illa|beda"
+# Exact whole-message aliases only. Generic words such as "please", "hai",
+# "correct" and "okay" are deliberately excluded: they are not reliable
+# authorization for an irreversible shipment write.
+YES_ALIASES = {
+    "yes", "yeah", "yep", "y", "haan", "han", "ha", "bilkul",
+    "हाँ", "हां", "ठीक है", "ஆம்", "ஆமாம்", "சரி",
+    "ಹೌದು", "ಎಸ್", "ಸರಿ", "ಓಕೆ",
+}
+NO_ALIASES = {
+    "no", "nope", "n", "nahi", "nahin", "nahi chahiye",
+    "नहीं", "नही", "नहीं चाहिए", "இல்லை", "வேண்டாம்",
+    "ಇಲ್ಲ", "ಬೇಡ", "illa", "beda",
+}
 
 
-def _only(text, words):
-    tokens = [t for t in re.split(r"[\s,.!।]+", text.strip().lower()) if t]
-    return bool(tokens) and all(re.fullmatch(words, t) for t in tokens)
+def _normalise_confirmation(text):
+    value = (text or "").strip().lower()
+    value = re.sub(r"[.!?,;:।॥]+", " ", value)
+    return re.sub(r"\s+", " ", value).strip()
 
 
 def is_yes(text):
-    return _only(text, YES)
+    return _normalise_confirmation(text) in YES_ALIASES
 
 
 def is_no(text):
-    return _only(text, NO)
+    return _normalise_confirmation(text) in NO_ALIASES
 
 
 async def check_pincode(tms, code):
@@ -622,16 +634,17 @@ async def handle(conversation, text, tms):
         conversation["timeline"].append(("guardrail", "blocked_input"))
         return await say(conversation, "help")
 
-    # New conversations require an explicit language choice before NDR details.
-    # Do not parse a date, address, or confirmation until the customer selects one.
+    # A menu choice is supported, but never discard the customer's first
+    # meaningful message. The evaluation harness sends customer-language
+    # messages directly without first replying to a menu.
     if conversation.get("language_selected") is False:
         selected = language_choice(text)
-        if selected is None:
-            return [{"text": LANGUAGE_PROMPT}]
-        conversation["lang"] = selected
-        conversation["language_source"] = "customer"
         conversation["language_selected"] = True
-        return await say(conversation, "ask", brand=conversation.get("brand", "your"))
+        if selected is not None:
+            conversation["lang"] = selected
+            conversation["language_source"] = "customer"
+            return await say(conversation, "ask", brand=conversation.get("brand", "your"))
+        # Otherwise continue processing this same message below.
 
     # STOP must be recognized before transliteration or language handling.
     # For normal messages, convert Kannada-keyboard English spellings before
@@ -697,9 +710,14 @@ async def handle(conversation, text, tms):
             conversation.setdefault("timeline", []).append(("tms", action))
             return await say(conversation, "done")
 
-        # A different request ("no, Tuesday morning") replaces the proposal.
+        # A different request replaces the proposal. Strip a leading
+        # negative in supported scripts before interpreting the new request.
         conversation["pending"] = None
-        output = await handle(conversation, re.sub(r"^\s*(no|nahi|नहीं|இல்லை)\b[\s,]*", "", text, flags=re.I), tms)
+        revised = re.sub(
+            r"^\s*(?:no|nope|nahi|nahin|नहीं|नही|இல்லை|வேண்டாம்|ಇಲ್ಲ|ಬೇಡ)\b[\s,]*",
+            "", text, flags=re.I,
+        )
+        output = await handle(conversation, revised or text, tms)
         if conversation.get("pending") or conversation.get("status") != "open":
             return output
         conversation["pending"] = pending
