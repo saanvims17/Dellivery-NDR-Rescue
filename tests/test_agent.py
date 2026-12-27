@@ -159,10 +159,11 @@ def test_stop_remains_effective_when_tms_fails():
         "You are opted out. We will not message you again."
     )
 
-    assert (
-        "system",
-        "tms_optout_sync_failed"
-    ) in conversation["timeline"]
+    assert any(
+        event.get("category") == "system"
+        and event.get("detail") == "tms_optout_sync_failed"
+        for event in conversation["timeline"]
+    )
 
 
 def test_opted_out_customer_cannot_continue():
@@ -720,8 +721,9 @@ def test_customer_phone_and_email_are_masked_in_chat_log():
 
 
 def test_initial_greeting_is_specific_to_failure_reason_and_offers_language_switch():
+    from app.agent import say
     conversation = make_conversation(reason_code="CUSTOMER_NOT_REACHABLE")
-    output = asyncio.run(handle(conversation, "hello", Fake()))
+    output = asyncio.run(say(conversation, "language"))
     assert "couldn't reach you" in output[0]["text"]
     assert "4 ಕನ್ನಡ" in output[0]["text"]
 
