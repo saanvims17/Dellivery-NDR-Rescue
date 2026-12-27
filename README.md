@@ -280,8 +280,7 @@ Requests use bearer-token authentication. The sandbox enforces a rate limit; the
 
 ### Pilot conversation-pack evaluation — v1.1
 
-<details>
-<summary><strong>Evaluation result: 300 / 300 scenarios passed (100%)</strong></summary>
+**Evaluation result: 300 / 300 scenarios passed (100%)**
 
 The developer-reported local evaluation of the pilot conversation pack v1.1 completed with **300/300 scenarios passing**.
 
@@ -325,8 +324,6 @@ python eval.py "/path/to/pilot-pack-v1.1/sample_conversations.jsonl"
 ### Remaining validation gates
 
 Use controlled sandbox-owned records to verify all five writes: address update, reattempt, prepaid, RTO and opt-out. Check successful write-back, rejected writes, transient failures, retries and duplicate/idempotent requests. Verify Twilio inbound delivery and STOP handling using the configured public HTTPS webhook. Record the exact code commit and dataset checksum for each rerun.
-
-</details>
 
 Run the automated test suite locally:
 
