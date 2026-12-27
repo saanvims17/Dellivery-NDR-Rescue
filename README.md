@@ -1,4 +1,4 @@
-
+ 
 # INDIA AI OPEN | Dellivery NDR Rescue
 
 > **Recover failed deliveries through multilingual, customer-led conversations.**
@@ -278,7 +278,57 @@ Requests use bearer-token authentication. The sandbox enforces a rate limit; the
 
 ## 10. Evaluation and tests
 
-Run the automated test suite:
+### Pilot conversation-pack evaluation — v1.1
+
+<details>
+<summary><strong>Evaluation result: 300 / 300 scenarios passed (100%)</strong></summary>
+
+The developer-reported local evaluation of the pilot conversation pack v1.1 completed with **300/300 scenarios passing**.
+
+| Scenario category | Passed | Total |
+|---|---:|---:|
+| Address update | 55 | 55 |
+| Reattempt | 97 | 97 |
+| No reply | 21 | 21 |
+| RTO | 26 | 26 |
+| Opt-out | 15 | 15 |
+| Close politely | 20 | 20 |
+| Prepaid | 31 | 31 |
+| Redirect | 18 | 18 |
+| No promise | 17 | 17 |
+| **Total** | **300** | **300** |
+
+### Unit and regression tests
+
+The developer-reported local command was:
+
+```bash
+python -m pytest -q
+```
+
+The recorded result on PR #9 head commit `a4d2c2e0d891fdc5f530dfb0e79e6de0f0f69828` was **109 passed, 4 warnings**. The warnings were FastAPI lifecycle deprecations and did not fail the test suite. This test count is tied to that commit; it must not be attributed to later health/readiness changes without rerunning the suite on the newer commit.
+
+### Evaluation command
+
+```bash
+python eval.py "/path/to/pilot-pack-v1.1/sample_conversations.jsonl"
+```
+
+### Scope and limitations
+
+- The evaluator uses the supplied pilot pack v1.1 conversation dataset and a **fake TMS**.
+- The 300/300 result measures conversation outcome handling; it does **not** prove live TMS write-back.
+- It does not establish end-to-end Twilio delivery, restart-safe persistence, production readiness or safe real-customer operation.
+- The 109-test result belongs to PR #9's head commit, not later submission-readiness changes.
+- Live customer messaging and automatic polling must remain disabled during sandbox validation.
+
+### Remaining validation gates
+
+Use controlled sandbox-owned records to verify all five writes: address update, reattempt, prepaid, RTO and opt-out. Check successful write-back, rejected writes, transient failures, retries and duplicate/idempotent requests. Verify Twilio inbound delivery and STOP handling using the configured public HTTPS webhook. Record the exact code commit and dataset checksum for each rerun.
+
+</details>
+
+Run the automated test suite locally:
 
 ```bash
 python -m pytest -q
@@ -290,9 +340,7 @@ Run the pilot-pack evaluator when the supplied JSONL dataset is available locall
 python eval.py /path/to/sample_conversations.jsonl
 ```
 
-The evaluator reports outcome accuracy by action category. The repository's evaluation record documents the developer-reported **300/300** pilot-pack v1.1 result and its limitations: [Pilot evaluation record](docs/evaluation/pilot-pack-v1.1-2026-12-27.md).
-
-The recorded evaluation uses a fake TMS. It measures conversation handling; it does not prove live TMS writes, Twilio delivery, durable restart behaviour or production readiness. See the evaluation record for the exact validation scope and remaining gates.
+The evaluation numbers above are developer-reported local results, not a claim of production validation. The 300/300 evaluation uses a fake TMS and does not prove live TMS writes, Twilio delivery, durable restart behaviour or production readiness.
 
 ### Evaluation endpoint
 
@@ -353,4 +401,3 @@ Do not enable real-customer messaging or background polling as part of a demo. A
 ├── ARCHITECTURE.md       # Architecture notes
 └── README.md
 ```
-
