@@ -94,7 +94,7 @@ def test_multiple_explicit_cities_require_clarification_before_any_tms_call():
     assert conversation["address"]["city_conflict"] is True
     assert tms.calls == []
     assert tms.writes == []
-    assert output and "ಒಂದಕ್ಕಿಂತ ಹೆಚ್ಚು ನಗರಗಳು" in output[0]["text"]
+    assert output and "ಒಂದಕ್ಕಿಂತ ಹೆಚ್ಚು ನಗರಗಳಿವೆ" in output[0]["text"]
 
 
 def test_single_explicit_city_is_not_marked_as_conflicting():
