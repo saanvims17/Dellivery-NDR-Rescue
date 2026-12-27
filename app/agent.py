@@ -178,6 +178,16 @@ def lang(text):
         r"subah|shaam|dopahar|ho gaya|mat bhej)\b",
     ):
         return 1
+    # Short acknowledgements are language-neutral: do not infer English or
+    # switch languages from YES/NO, okay, thanks, digits or menu selections.
+    if re.fullmatch(r"[\W\d]*(yes|no|y|n|ok|okay|thanks|thank you|👍)[\W\d]*", value, re.I):
+        return None
+    if guardrails.looks_like_address(value):
+        return None
+    # A non-Hinglish Latin-script sentence is treated as English. This lets a
+    # customer switch from a TMS default language simply by writing in English.
+    if re.search(r"[A-Za-z]", value):
+        return 0
     return None
 
 
@@ -592,15 +602,18 @@ async def handle(conversation, text, tms):
     # For normal messages, convert Kannada-keyboard English spellings before
     # detecting the customer's preferred language.
     # (This block follows guardrail validation.)
-    # Convert supported English words typed with a Kannada keyboard before
-    # language detection, so transliterated Kannada date/time replies are
-    # handled consistently with native Kannada script.
+    # Convert English words entered through a Kannada transliteration
+    # keyboard before parsing. A changed Kannada-script transliteration still
+    # expresses a Kannada preference even though its parsed words are Latin.
+    original_text = text
     text = english_words(text)
-
-    # The customer's latest clearly identifiable language takes precedence over
-    # the initial TMS preference and any model guess. Short replies/digits keep
-    # the previous preference.
-    update_customer_language(conversation, text)
+    if text != original_text and has(original_text, r"[\u0C80-\u0CFF]"):
+        conversation["lang"] = 4
+        conversation["language_source"] = "customer"
+    else:
+        # Customer language takes precedence over TMS defaults and model guesses.
+        # Neutral replies, addresses and numeric inputs retain the last choice.
+        update_customer_language(conversation, text)
 
     # Handle abusive messages politely and close the automated conversation.
     if has(
