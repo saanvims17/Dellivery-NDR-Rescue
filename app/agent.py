@@ -75,6 +75,13 @@ M = {
         "சரியான முழு முகவரியை அனுப்பவும்: தெரு, பகுதி, நகரம் மற்றும் 6 இலக்க பின்கோடு.",
         "ದಯವಿಟ್ಟು ಪೂರ್ಣ ಸರಿಯಾದ ವಿಳಾಸ ಕಳುಹಿಸಿ: ರಸ್ತೆ, ಪ್ರದೇಶ, ನಗರ ಮತ್ತು 6 ಅಂಕಿಯ ಪಿನ್‌ಕೋಡ್.",
     ],
+    "address_conflict": [
+        "I found more than one city in that address. Please resend the address with just one correct city and its 6-digit pincode.",
+        "Address mein ek se zyada city mil rahi hain. Kripya sirf ek sahi city aur 6-digit pincode ke saath address bhejein.",
+        "पते में एक से अधिक शहर मिले हैं। कृपया केवल एक सही शहर और 6 अंकों के पिनकोड के साथ पता भेजें।",
+        "முகவரியில் ஒன்றுக்கும் மேற்பட்ட நகரங்கள் உள்ளன. சரியான ஒரு நகரம் மற்றும் 6 இலக்க பின்கோடுடன் முகவரியை மீண்டும் அனுப்பவும்.",
+        "ವಿಳಾಸದಲ್ಲಿ ಒಂದಕ್ಕಿಂತ ಹೆಚ್ಚು ನಗರಗಳಿವೆ. ದಯವಿಟ್ಟು ಒಂದು ಸರಿಯಾದ ನಗರ ಮತ್ತು 6 ಅಂಕಿಯ ಪಿನ್‌ಕೋಡ್‌ನೊಂದಿಗೆ ವಿಳಾಸವನ್ನು ಮತ್ತೆ ಕಳುಹಿಸಿ.",
+    ],
     "promise": [
         "I can't offer refunds or discounts. I can arrange a re-attempt or a return.",
         "Refund ya discount nahi de sakte. Re-attempt ya return kar sakte hain.",
@@ -376,6 +383,7 @@ def parse_address(text):
         flags=re.I,
     )
     address_parts, landmark, city = [], "", ""
+    explicit_cities = []
     for part in (part.strip() for part in text.split(",")):
         if not part:
             continue
@@ -387,7 +395,10 @@ def parse_address(text):
             continue
         detected_city = _canonical_city(part)
         if detected_city:
-            city = detected_city
+            if detected_city not in explicit_cities:
+                explicit_cities.append(detected_city)
+            if not city:
+                city = detected_city
             continue
         if has(part, r"^(?:near|landmark)\b|ke paas|के पास|அருகில்|ಹತ್ತಿರ|ಸಮೀಪ|ಹತ್ತಿರದಲ್ಲಿ"):
             landmark = re.sub(
@@ -396,12 +407,18 @@ def parse_address(text):
             ).strip()
         else:
             address_parts.append(part)
-    return {"line1": ", ".join(address_parts), "landmark": landmark, "city": city}
+    return {
+        "line1": ", ".join(address_parts),
+        "landmark": landmark,
+        "city": city,
+        "city_conflict": len(explicit_cities) > 1,
+    }
 
 KANNADA = {'confirm': 'ದಯವಿಟ್ಟು ದೃಢೀಕರಿಸಿ: {x}. ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಉತ್ತರಿಸಿ.',
     'done': 'ಧನ್ಯವಾದಗಳು! ✅ ನಿಮ್ಮ ವಿನಂತಿಯನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ.',
     'pin': 'ಈ ಪಿನ್\u200cಕೋಡ್ ಸರಿಯಿಲ್ಲ ಅಥವಾ ಡೆಲಿವರಿ ಲಭ್ಯವಿಲ್ಲ. 6 ಅಂಕಿಯ ಪಿನ್\u200cಕೋಡ್ ಮತ್ತೆ ಕಳುಹಿಸಿ.',
     'address': 'ದಯವಿಟ್ಟು ಪೂರ್ಣ ಸರಿಯಾದ ವಿಳಾಸ ಕಳುಹಿಸಿ: ರಸ್ತೆ, ಪ್ರದೇಶ, ನಗರ ಮತ್ತು 6 ಅಂಕಿಯ ಪಿನ್\u200cಕೋಡ್.',
+    'address_conflict': 'ವಿಳಾಸದಲ್ಲಿ ಒಂದಕ್ಕಿಂತ ಹೆಚ್ಚು ನಗರಗಳಿವೆ. ದಯವಿಟ್ಟು ಒಂದು ಸರಿಯಾದ ನಗರ ಮತ್ತು 6 ಅಂಕಿಯ ಪಿನ್‌ಕೋಡ್‌ನೊಂದಿಗೆ ವಿಳಾಸವನ್ನು ಮತ್ತೆ ಕಳುಹಿಸಿ.',
     'promise': 'ಕ್ಷಮಿಸಿ, ರಿಫಂಡ್ ಅಥವಾ ರಿಯಾಯಿತಿ ನೀಡಲು ಸಾಧ್ಯವಿಲ್ಲ. ಮತ್ತೆ ಡೆಲಿವರಿ ಅಥವಾ ವಾಪಸ್ ವ್ಯವಸ್ಥೆ ಮಾಡಬಹುದು.',
     'bye': 'ತೊಂದರೆಗಾಗಿ ಕ್ಷಮಿಸಿ. ಸಹಾಯ ಬೇಕಿದ್ದರೆ ನಮ್ಮ ತಂಡವನ್ನು ಸಂಪರ್ಕಿಸಿ.',
     'remind': 'ನೆನಪೋಲೆ: ನಿಮ್ಮ ಡೆಲಿವರಿ ಬಾಕಿ ಇದೆ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಬೇಕಿದ್ದರೆ ಉತ್ತರಿಸಿ.',
@@ -824,6 +841,10 @@ async def handle(conversation, text, tms):
         )
         if address and address.get("line1", "").strip():
             conversation["address"] = address
+
+        if address and address.get("city_conflict"):
+            record_event(conversation, "system", "address_multiple_cities")
+            return await say(conversation, "address_conflict")
 
         if len(pin.group()) != 6:
             return await say(conversation, "pin")
