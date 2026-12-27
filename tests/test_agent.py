@@ -611,13 +611,12 @@ def test_first_contact_prompt_uses_saved_language():
     assert "आप हिंदी" in output[0]["text"] or "आपकी" in output[0]["text"]
 
 
-def test_new_customer_must_choose_language_before_sharing_delivery_details():
-    from app.agent import LANGUAGE_PROMPT
+def test_first_customer_message_is_processed_without_language_menu():
     conversation = make_conversation(language_selected=False)
-    output = asyncio.run(handle(conversation, "೨೯ತಹ ದೇಚೇಮಬೇರ ೨೦೨೬ ಮೋರನಿನಗ ೯:೩೦ಾಮ", Fake()))
-    assert output[0]["text"] == LANGUAGE_PROMPT
-    assert conversation.get("pending") is None
-    assert conversation["language_selected"] is False
+    output = asyncio.run(handle(conversation, "day after tomorrow evening", Fake()))
+    assert conversation["language_selected"] is True
+    assert conversation["pending"][0] == "reattempt"
+    assert output[0]["text"]
 
 
 def test_language_menu_choice_activates_localized_delivery_prompt():
@@ -649,3 +648,72 @@ def test_kannada_script_yes_alias_confirms_pending_action():
     assert len(tms.writes) == 1
     assert conversation["status"] == "resolved"
     assert "ಧನ್ಯವಾದಗಳು" in output[0]["text"]
+
+
+# ---------------------------------------------------------
+# Evaluation-readiness regressions
+# ---------------------------------------------------------
+
+def test_confirmation_aliases_are_exact_and_language_specific():
+    from app.agent import is_yes, is_no
+    for value in ("yes", "yeah", "yep", "haan", "han", "bilkul", "हाँ", "हां",
+                  "ஆம்", "ஆமாம்", "ಹೌದು", "ಎಸ್"):
+        assert is_yes(value), value
+    for value in ("no", "nope", "nahi", "nahin", "नहीं", "இல்லை",
+                  "வேண்டாம்", "ಇಲ್ಲ", "ಬೇಡ"):
+        assert is_no(value), value
+    for value in ("please", "plz", "hai", "theek", "correct", "sure", "not sure", "maybe"):
+        assert not is_yes(value), value
+        assert not is_no(value), value
+
+
+def test_ambiguous_acknowledgement_does_not_authorize_tms_write():
+    conversation = make_conversation(
+        pending=("reattempt", {"date": "2026-12-29", "slot": "morning"})
+    )
+    tms = Fake()
+    output = asyncio.run(handle(conversation, "please", tms))
+    assert tms.writes == []
+    assert conversation["pending"] is not None
+    assert output[0]["text"]
+
+
+def test_customer_first_message_in_supported_scripts_is_not_discarded():
+    cases = [
+        ("कल शाम", 2),
+        ("நாளை மாலை", 3),
+        ("ನಾಳೆ ಸಂಜೆ", 4),
+        ("kal shaam delivery bhej do", 1),
+        ("tomorrow evening", 0),
+    ]
+    for message, expected_language in cases:
+        conversation = make_conversation(language_selected=False)
+        output = asyncio.run(handle(conversation, message, Fake()))
+        assert conversation["language_selected"] is True
+        assert conversation["lang"] == expected_language
+        assert conversation.get("pending") is not None, message
+        assert output[0]["text"]
+
+
+def test_language_menu_still_works_when_customer_chooses_it():
+    conversation = make_conversation(language_selected=False)
+    output = asyncio.run(handle(conversation, "4", Fake()))
+    assert conversation["language_selected"] is True
+    assert conversation["lang"] == 4
+    assert "ಕನ್ನಡ" in output[0]["text"]
+
+
+def test_customer_address_is_not_stored_verbatim_in_chat_log():
+    from app.main import note
+    conversation = {"chat": []}
+    note(conversation, "customer", "12 MG Road, Indiranagar, Bengaluru 560038")
+    assert conversation["chat"][0]["text"] == "[ADDRESS REDACTED]"
+
+
+def test_customer_phone_and_email_are_masked_in_chat_log():
+    from app.main import note
+    conversation = {"chat": []}
+    note(conversation, "customer", "Call me at +91 98765 43210 or a@b.com")
+    saved = conversation["chat"][0]["text"]
+    assert "98765" not in saved
+    assert "a@b.com" not in saved
