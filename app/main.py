@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env") if "pytest" not in sys.modules else None
 
-from .agent import handle, say, valid_webhook_signature
+from .agent import handle, is_stop, say, valid_webhook_signature
 from .tms import TMS
 from .whatsapp import (
     normalize_phone,
@@ -596,11 +596,13 @@ async def receive(cid: str, text: str) -> list[dict]:
         key = get_conversation_key(cid)
 
         try:
-            if conversation.get("status") == "human" and not text.strip().lower().startswith("stop"):
+            if is_stop(text):
+                output = await handle(conversation, text, TMS(key))
+            elif conversation.get("status") == "human":
                 output = await say(conversation, "human")
-            elif conversation.get("status") == "handoff" and not text.strip().lower().startswith("stop"):
+            elif conversation.get("status") == "handoff":
                 output = await say(conversation, "handoff")
-            elif conversation.get("status") in {"resolved", "closed"} and not text.strip().lower().startswith("stop"):
+            elif conversation.get("status") in {"resolved", "closed"}:
                 output = await say(conversation, "closed")
             else:
                 output = await handle(conversation, text, TMS(key))
