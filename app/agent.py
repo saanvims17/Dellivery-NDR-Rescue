@@ -555,6 +555,9 @@ def is_yes(text):
     }
     return all(token in allowed_followers for token in tokens[1:])
 
+def is_no(text):
+    return _normalise_confirmation(text) in NO_ALIASES
+
 async def check_pincode(tms, code):
     """Fail closed: an absent or unclear serviceability response is not approval."""
     if not re.fullmatch(r"\d{6}", code or ""):
