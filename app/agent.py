@@ -617,7 +617,7 @@ async def handle(conversation, text, tms):
 
     # A greeting is a first-contact/help request, not an AI intent query. Reply
     # with the reviewed welcome template in the customer's saved language.
-    if re.fullmatch(r"[\\W]*(hi|hello|hey|good morning|good afternoon|good evening)[\\W]*", text, re.I):
+    if re.fullmatch(r"[\W]*(hi|hello|hey|good morning|good afternoon|good evening)[\W]*", text, re.I):
         return await say(conversation, "ask", brand=conversation.get("brand", "your"))
 
     # Handle abusive messages politely and close the automated conversation.
