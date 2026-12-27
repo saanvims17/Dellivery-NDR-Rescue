@@ -1,5 +1,9 @@
 import asyncio, json, sys
-from app.agent import handle, next_date
+from datetime import datetime, timedelta
+from app.agent import handle, IST
+def next_date(offset):
+    d = datetime.now(IST).date() + timedelta(days=offset)
+    return d + timedelta(days=1) if d.weekday() == 6 else d
 class Fake:
     async def write(self, *a): pass
     async def call(self, *a): return {"serviceable": True}

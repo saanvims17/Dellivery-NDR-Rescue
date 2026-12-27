@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
+import itertools
 import json
 import os
 import sqlite3
+import sys
 import time
 import uuid
 
@@ -14,9 +17,12 @@ from pathlib import Path
 from statistics import median
 from urllib.parse import quote
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env") if "pytest" not in sys.modules else None
 
 from .agent import handle, say, valid_webhook_signature
 from .tms import TMS
@@ -37,6 +43,8 @@ from .whatsapp import (
 # =========================================================
 
 ROOT = Path(__file__).resolve().parent.parent
+if "pytest" not in sys.modules:
+    load_dotenv(ROOT / ".env")
 DB_PATH = Path(os.getenv("DB_PATH", str(ROOT / "ndr.db")))
 
 DB_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -45,7 +53,7 @@ KEY = os.getenv("TMS_KEY", "").strip()
 OPS = os.getenv("OPS_PASSWORD", "")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
 TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
-PHONE_HASH_SECRET = os.getenv("PHONE_HASH_SECRET", "")
+PHONE_HASH_SECRET = os.getenv("PHONE_HASH_SECRET", "") or TWILIO_AUTH_TOKEN
 TWILIO_PUBLIC_BASE_URL = os.getenv("TWILIO_PUBLIC_BASE_URL", "").rstrip("/")
 
 TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
@@ -55,6 +63,8 @@ TWILIO_WHATSAPP_FROM = os.getenv(
 ).strip()
 DEMO_CUSTOMER_PHONE = os.getenv("DEMO_CUSTOMER_PHONE", "").strip()
 
+SEND_REAL = os.getenv("SEND_TO_REAL_CUSTOMERS", "0") == "1"
+BACKGROUND: set = set()
 
 WAIT = max(60, int(os.getenv("REMIND_AFTER", "1800")))
 POLL_ENABLED = os.getenv("POLL", "0") == "1"
@@ -312,6 +322,30 @@ def extract_events(response) -> list[dict]:
     return []
 
 
+def recipient_for(event) -> str | None:
+    """DEMO_CUSTOMER_PHONE always wins, so test data never messages strangers."""
+    if DEMO_CUSTOMER_PHONE:
+        return DEMO_CUSTOMER_PHONE
+    customer = (event or {}).get("customer") or {}
+    phone = str(customer.get("phone") or "") if isinstance(customer, dict) else ""
+    return phone if SEND_REAL and normalize_phone(phone) else None
+
+
+async def push(conversation: dict, texts: list[str]) -> str:
+    """Send a late reply over WhatsApp."""
+    to = decrypt_phone(conversation.get("phone_ciphertext"), PHONE_HASH_SECRET)
+    if not to:
+        return "web_only"
+    try:
+        for text in texts:
+            await send_whatsapp_message(
+                TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM, to, text)
+        return "sent"
+    except Exception as exc:
+        timeline(conversation, "whatsapp_send_failed", type(exc).__name__)
+        return "failed"
+
+
 def require_tms_key() -> str:
     if not KEY:
         raise HTTPException(
@@ -362,6 +396,7 @@ async def create(
     awb: str,
     key: str,
     event: dict | None = None,
+    channel: bool = False,
 ):
     awb = (awb or "").strip()
     key = (key or "").strip()
@@ -387,8 +422,17 @@ async def create(
             if (
                 existing.get("awb") == awb
                 and existing_fingerprint == key_fingerprint
+                # a new start on a finished shipment gets a fresh conversation
+                and (channel or event is not None
+                     or existing.get("status") in ("open", "human", "opted_out"))
             ):
                 CONVERSATION_KEYS[existing["id"]] = key
+                to = recipient_for(event) if channel else None
+                if to and existing.get("status") == "open":
+                    existing["phone"] = phone_digest(to, PHONE_HASH_SECRET) or existing["phone"]
+                    existing["phone_ciphertext"] = encrypt_phone(to, PHONE_HASH_SECRET)
+                    save(existing)
+                    await send_initial_whatsapp(existing, to)
                 return existing, []
 
         # Fetch authoritative NDR data if no event was supplied.
@@ -424,6 +468,10 @@ async def create(
         # Store a one-way hash instead of the customer's phone number.
         raw_phone = str(customer.get("phone") or "").strip()
 
+        to = recipient_for(event_data) if channel else None
+        if to:
+            raw_phone = to
+
         # Use the same canonical E.164 representation as Twilio.
         phone_hash = phone_digest(raw_phone, PHONE_HASH_SECRET) if raw_phone else None
 
@@ -443,7 +491,7 @@ async def create(
             "key_fingerprint": key_fingerprint,
             "brand": event_data.get("brand") or "",
             "phone": phone_hash,
-            "phone_ciphertext": encrypt_phone(raw_phone, PHONE_HASH_SECRET) if normalize_phone(raw_phone) else None,
+            "phone_ciphertext": encrypt_phone(to, PHONE_HASH_SECRET) if to else None,
             "city": address.get("city") or "",
             "address": {
                 "line1": address.get("line1") or "",
@@ -455,6 +503,8 @@ async def create(
                 "hinglish": 1,
                 "hi": 2,
                 "hindi": 2,
+                "kn": 4,
+                "kannada": 4,
                 "ta": 3,
                 "tamil": 3,
             }.get(preferred_language, 0),
@@ -500,6 +550,8 @@ async def create(
 
         CONVERSATION_KEYS[conversation["id"]] = key
         save(conversation)
+        if to:
+            await send_initial_whatsapp(conversation, to)
 
         return conversation, output
 
@@ -577,6 +629,13 @@ async def receive(cid: str, text: str) -> list[dict]:
 
             timeline(conversation, "optout")
 
+            for other in everything():
+                if (other["id"] != cid and other.get("phone") == phone
+                        and other.get("status") in ("open", "human", "handoff")):
+                    other.update(status="opted_out", pending=None)
+                    timeline(other, "optout")
+                    save(other)
+
         elif conversation["status"] == "resolved":
             conversation["resolved_at"] = (
                 conversation.get("resolved_at") or time.time()
@@ -621,6 +680,9 @@ async def start(request_data: Start):
         request_data.awb,
         request_data.tms_api_key,
     )
+
+    if not output and conversation["status"] == "open":
+        output = [m for m in conversation["chat"] if m["who"] == "agent"][:1]
 
     return {
         "conversation_id": conversation["id"],
@@ -845,26 +907,41 @@ async def act(
 # Create test NDR
 # =========================================================
 
+def twilio_error(exc) -> str:
+    try:
+        response = exc.response
+        return f"Twilio HTTP {response.status_code}, code {response.json().get('code')}"
+    except Exception:
+        return type(exc).__name__
+
+
 async def send_initial_whatsapp(
     conversation: dict,
     recipient: str,
 ) -> str:
+    status = await _send_initial(conversation, recipient)
+    conversation["whatsapp"] = status
+    save(conversation)
+    return status
+
+
+async def _send_initial(conversation: dict, recipient: str) -> str:
     """Send one initial greeting with database-backed duplicate protection."""
 
     cid = conversation["id"]
 
     if conversation.get("status") == "opted_out":
-        return "skipped_opted_out"
+        return "skipped: this number sent STOP (delete ndr.db to reset)"
 
-    if not recipient:
-        return "skipped_missing_phone"
+    if not normalize_phone(recipient):
+        return "skipped: set DEMO_CUSTOMER_PHONE"
 
-    if not (
-        TWILIO_ACCOUNT_SID
-        and TWILIO_AUTH_TOKEN
-        and TWILIO_WHATSAPP_FROM
-    ):
-        return "skipped_not_configured"
+    missing = [name for name, value in (
+        ("TWILIO_ACCOUNT_SID", TWILIO_ACCOUNT_SID),
+        ("TWILIO_AUTH_TOKEN", TWILIO_AUTH_TOKEN),
+    ) if not value]
+    if missing:
+        return "skipped: set " + ", ".join(missing)
 
     greeting = next(
         (
@@ -929,13 +1006,15 @@ async def send_initial_whatsapp(
             """,
             (cid,),
         )
-        timeline(
-            conversation,
-            "whatsapp_greeting_failed",
-            type(exc).__name__,
-        )
-        save(conversation)
-        return "failed"
+        reason = twilio_error(exc)
+        timeline(conversation, "whatsapp_greeting_failed", reason)
+        return "failed: " + reason
+
+
+TEST_REASONS = itertools.cycle((
+    "CUSTOMER_NOT_REACHABLE", "ADDRESS_ISSUE", "COD_NOT_READY",
+    "CUSTOMER_REFUSED", "FUTURE_DELIVERY_REQUESTED",
+))
 
 
 @app.post("/api/ops-new")
@@ -950,7 +1029,7 @@ async def new_test(
         "POST",
         "/v1/sandbox/ndr",
         {
-            "reason_code": "CUSTOMER_NOT_REACHABLE",
+            "reason_code": next(TEST_REASONS),
             "language": "en",
             "customer_name": "Test",
         },
@@ -969,39 +1048,15 @@ async def new_test(
             detail="TMS did not return an AWB",
         )
 
-    conversation, _ = await create(
-        awb,
-        key,
-        event_data,
-    )
-
-    customer = event_data.get("customer") or {}
-    sandbox_phone = (
-        str(customer.get("phone") or "").strip()
-        if isinstance(customer, dict)
-        else ""
-    )
-
-    recipient = sandbox_phone if normalize_phone(sandbox_phone) else DEMO_CUSTOMER_PHONE
-
-    # Match inbound WhatsApp messages to the exact recipient used for the greeting.
-    normalized_recipient = normalize_phone(recipient)
-    if normalized_recipient:
-        conversation["phone"] = phone_digest(normalized_recipient, PHONE_HASH_SECRET)
-        conversation["phone_ciphertext"] = encrypt_phone(normalized_recipient, PHONE_HASH_SECRET)
-        save(conversation)
-
-    whatsapp_status = await send_initial_whatsapp(
-        conversation,
-        recipient,
-    )
+    # A partial create response is re-read from the TMS.
+    full = event_data if isinstance(event_data, dict) and "reason_code" in event_data else None
+    conversation, _ = await create(awb, key, full, channel=True)
 
     return {
         "id": conversation["id"],
         "awb": awb,
-        "whatsapp": whatsapp_status,
+        "whatsapp": conversation.get("whatsapp") or "skipped: set DEMO_CUSTOMER_PHONE",
     }
-
 
 
 # =========================================================
@@ -1078,7 +1133,7 @@ async def twilio_whatsapp(request: Request):
     conversation_id = next(
         (
             cid for cid, status in matching_conversations
-            if status == "open"
+            if status in ("open", "human", "handoff")
         ),
         matching_conversations[0][0] if matching_conversations else None,
     )
@@ -1114,8 +1169,27 @@ async def twilio_whatsapp(request: Request):
         # interrupted). Ask Twilio to retry instead of acknowledging silently.
         raise HTTPException(status_code=503, detail="Inbound message is still processing")
 
+    # Twilio gives up after 15 s; slow TMS retries are answered over REST instead.
+    task = asyncio.create_task(receive(conversation_id, message))
+    done, _ = await asyncio.wait({task}, timeout=10)
+
+    if not done:
+        BACKGROUND.add(task)
+
+        async def later():
+            try:
+                replies = await task
+                await push(load(conversation_id), [r["text"] for r in replies])
+            finally:
+                BACKGROUND.discard(task)
+
+        follow_up = asyncio.create_task(later())
+        BACKGROUND.add(follow_up)
+        follow_up.add_done_callback(BACKGROUND.discard)
+        return Response(twiml([]), media_type="application/xml")
+
     try:
-        output = await receive(conversation_id, message)
+        output = task.result()
         response_xml = twiml([item["text"] for item in output])
         db.execute(
             "UPDATE twilio_messages SET response = ? WHERE sid = ?",
@@ -1149,7 +1223,8 @@ async def webhook(
 
     raw_body = await request.body()
 
-    if not valid_webhook_signature(
+    token = request.query_params.get("token", "")
+    if not hmac.compare_digest(token.encode(), WEBHOOK_SECRET.encode()) and not valid_webhook_signature(
         WEBHOOK_SECRET,
         raw_body,
         x_webhook_signature,
@@ -1188,6 +1263,7 @@ async def webhook(
     await create(
         awb,
         key,
+        channel=True,
     )
 
     return {"ok": True}
@@ -1221,6 +1297,8 @@ async def poll():
                                 str(awb),
                                 key,
                                 event,
+                                # never flood the demo phone from a backlog
+                                channel=not DEMO_CUSTOMER_PHONE,
                             )
 
                         except HTTPException as exc:
@@ -1315,6 +1393,7 @@ async def remind(cid: str):
                     message["text"],
                 )
 
+            await push(conversation, [m["text"] for m in output])
             timeline(
                 conversation,
                 "reminder_sent",

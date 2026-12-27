@@ -1,4 +1,5 @@
 fastapi
 uvicorn
 httpx
+python-dotenv
 cryptography>=44.0.0

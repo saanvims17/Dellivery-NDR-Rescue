@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import hmac
+import os
 import re
 from urllib.parse import parse_qs
 import httpx
@@ -126,7 +127,7 @@ async def send_whatsapp_message(
         raise ValueError("Invalid WhatsApp phone number")
 
     url = (
-        f"https://api.twilio.com/2010-04-01/Accounts/"
+        os.getenv("TWILIO_API_BASE", "https://api.twilio.com") + "/2010-04-01/Accounts/"
         f"{account_sid}/Messages.json"
     )
 

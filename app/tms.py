@@ -11,7 +11,7 @@ from urllib.parse import quote
 import httpx
 
 
-BASE = "https://d2fx6o52qv8n2b.cloudfront.net"
+BASE = os.getenv("TMS_BASE_URL", "https://em6eedf3kv.ap-south-1.awsapprunner.com").rstrip("/")
 
 MAX_REQUESTS = 30
 WINDOW_SECONDS = 60

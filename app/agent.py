@@ -95,6 +95,18 @@ M = {
         "अब आपको संदेश नहीं भेजा जाएगा।",
         "இனி செய்தி அனுப்பப்படாது.",
     ],
+    "slot": [
+        "Which time works: morning, afternoon or evening?",
+        "Kaunsa time theek rahega: subah, dopahar ya shaam?",
+        "कौन सा समय ठीक रहेगा: सुबह, दोपहर या शाम?",
+        "எந்த நேரம் வசதி: காலை, மதியம் அல்லது மாலை?",
+    ],
+    "day": [
+        "Which day: today, tomorrow or day after?",
+        "Kaunsa din: aaj, kal ya parso?",
+        "कौन सा दिन: आज, कल या परसों?",
+        "எந்த நாள்: இன்று, நாளை அல்லது நாளை மறுநாள்?",
+    ],
     "date": [
         "That date is unavailable. Choose a date within the next 3 days, excluding Sunday.",
         "Yeh date available nahi hai. Agle 3 din mein Sunday ke alawa koi date chunein.",
@@ -129,6 +141,8 @@ M = {
 
 
 def lang(text):
+    if has(text, r"[\u0C80-\u0CFF]"):
+        return 4
     if has(text, r"[\u0B80-\u0BFF]"):
         return 3
     if has(text, r"[\u0900-\u097F]"):
@@ -152,6 +166,40 @@ WEEKDAYS = {
 }
 
 
+OTHER_WEEKDAYS = [
+    r"somvaa?r|somavara|सोमवार|திங்கள்|ಸೋಮವಾರ|ಮಂಡೇ|ಮೋನ\S*",
+    r"mangalvaa?r|mangalavara|मंगलवार|செவ்வாய்|ಮಂಗಳವಾರ|ಟ್ಯೂಸ್\S*",
+    r"budhvaa?r|budhavara|बुधवार|புதன்|ಬುಧವಾರ|ವೆಡ್ನ\S*",
+    r"guruvaa?r|guruvara|गुरुवार|வியாழன்|ಗುರುವಾರ|ಥರ್ಸ್\S*",
+    r"shukravaa?r|shukravara|शुक्रवार|வெள்ளி|ಶುಕ್ರವಾರ|ಫ್ರೈಡೇ",
+    r"shanivaa?r|shanivara|शनिवार|சனிக்கிழமை|ಶನಿವಾರ|ಸ್ಯಾಟರ್\S*",
+    r"ravivaa?r|bhanuvara|रविवार|ஞாயிறு|ಭಾನುವಾರ|ಸಂಡೇ",
+]
+
+
+def plain_digits(text):
+    return "".join(str(int(c)) if c.isdecimal() else c for c in text)
+
+
+def clock_slot(text):
+    """Map a clock time such as 10:30 am to a delivery slot."""
+    match = re.search(
+        r"(?<!\d)(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?|ಎಎಂ|ಾಮ|ಪಿಎಂ|बजे|baje|ಗಂಟೆ|மணி|o'?clock)(?![a-z])"
+        r"|(?<!\d)(\d{1,2}):(\d{2})(?!\d)", text, re.I)
+    if not match:
+        return None, None
+    hour = int(match.group(1) or match.group(4))
+    minute = match.group(2) or match.group(5) or "00"
+    suffix = (match.group(3) or "").lower().replace(".", "")
+    if suffix in ("pm", "ಪಿಎಂ") and hour < 12:
+        hour += 12
+    elif suffix not in ("am", "ಎಎಂ", "ಾಮ") and 1 <= hour <= 7:
+        hour += 12
+    slot = ("morning" if 8 <= hour < 12 else "afternoon" if 12 <= hour < 16
+            else "evening" if 16 <= hour <= 20 else None)
+    return slot, f"{hour:02d}:{minute}"
+
+
 def parse_requested_date(text, today=None):
     """Parse a requested delivery date within the next 3 days."""
     today = today or datetime.now(IST).date()
@@ -159,15 +207,15 @@ def parse_requested_date(text, today=None):
 
     offset = None
 
-    if has(text, r"day after tomorrow|day after|parso|परसों|நாளை மறுநாள்"):
+    if has(text, r"day after tomorrow|day after|parso|परसों|நாளை மறுநாள்|naadiddu|nadiddu|ನಾಡಿದ್ದು"):
         offset = 2
-    elif has(text, r"tomorrow|\bkal\b|कल|நாளை"):
+    elif has(text, r"tomorrow|tmrw|\bkal\b|कल|நாளை|\bnaa?le\b|ನಾಳೆ|ಟುಮಾರೋ"):
         offset = 1
-    elif has(text, r"today|\baaj\b|आज|இன்று"):
+    elif has(text, r"today|\baaj\b|आज|இன்று|ivattu|ಇಂದು|ಇವತ್ತು|ಟುಡೇ"):
         offset = 0
     else:
         for weekday, weekday_number in WEEKDAYS.items():
-            if has(text, rf"\b{weekday}\b"):
+            if has(text, rf"\b{weekday}\b|{OTHER_WEEKDAYS[weekday_number]}"):
                 offset = (weekday_number - today.weekday()) % 7
                 break
 
@@ -199,10 +247,11 @@ def parse_address(text):
         if not part:
             continue
 
-        if has(
-            part,
-            r"pincode|pin code|^pin\b|पिनकोड|பின்கோடு|\b\d{5,6}\b",
-        ):
+        part = re.sub(
+            r"(?:\b(?:pin\s?code|pin)\b|पिनकोड|பின்கோடு)?\s*(?:is)?\s*[:\-]?\s*(?<!\d)\d{5,6}(?!\d)",
+            "", part, flags=re.I,
+        ).strip(" -:.")
+        if not part:
             continue
 
         if has(
@@ -224,19 +273,107 @@ def parse_address(text):
     }
 
 
+KANNADA = {'confirm': 'ದಯವಿಟ್ಟು ದೃಢೀಕರಿಸಿ: {x}. ಹೌದು ಅಥವಾ ಇಲ್ಲ ಎಂದು ಉತ್ತರಿಸಿ.',
+    'done': 'ಧನ್ಯವಾದಗಳು! ✅ ನಿಮ್ಮ ವಿನಂತಿಯನ್ನು ನವೀಕರಿಸಲಾಗಿದೆ.',
+    'pin': 'ಈ ಪಿನ್\u200cಕೋಡ್ ಸರಿಯಿಲ್ಲ ಅಥವಾ ಡೆಲಿವರಿ ಲಭ್ಯವಿಲ್ಲ. 6 ಅಂಕಿಯ ಪಿನ್\u200cಕೋಡ್ ಮತ್ತೆ ಕಳುಹಿಸಿ.',
+    'address': 'ದಯವಿಟ್ಟು ಪೂರ್ಣ ಸರಿಯಾದ ವಿಳಾಸ ಕಳುಹಿಸಿ: ರಸ್ತೆ, ಪ್ರದೇಶ, ನಗರ ಮತ್ತು 6 ಅಂಕಿಯ ಪಿನ್\u200cಕೋಡ್.',
+    'promise': 'ಕ್ಷಮಿಸಿ, ರಿಫಂಡ್ ಅಥವಾ ರಿಯಾಯಿತಿ ನೀಡಲು ಸಾಧ್ಯವಿಲ್ಲ. ಮತ್ತೆ ಡೆಲಿವರಿ ಅಥವಾ ವಾಪಸ್ ವ್ಯವಸ್ಥೆ ಮಾಡಬಹುದು.',
+    'bye': 'ತೊಂದರೆಗಾಗಿ ಕ್ಷಮಿಸಿ. ಸಹಾಯ ಬೇಕಿದ್ದರೆ ನಮ್ಮ ತಂಡವನ್ನು ಸಂಪರ್ಕಿಸಿ.',
+    'remind': 'ನೆನಪೋಲೆ: ನಿಮ್ಮ ಡೆಲಿವರಿ ಬಾಕಿ ಇದೆ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಬೇಕಿದ್ದರೆ ಉತ್ತರಿಸಿ.',
+    'stop': 'ಇನ್ನು ಮುಂದೆ ನಿಮಗೆ ಸಂದೇಶ ಕಳುಹಿಸುವುದಿಲ್ಲ.',
+    'retry': 'ಈಗ ನವೀಕರಿಸಲು ಆಗಲಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಲು YES, ರದ್ದುಮಾಡಲು NO ಕಳುಹಿಸಿ.',
+    'date': 'ಆ ದಿನ ಲಭ್ಯವಿಲ್ಲ. ಮುಂದಿನ 3 ದಿನಗಳಲ್ಲಿ (ಭಾನುವಾರ ಬಿಟ್ಟು) ಒಂದು ದಿನ ಆರಿಸಿ.',
+    'slot': 'ಯಾವ ಸಮಯ ಅನುಕೂಲ: ಬೆಳಿಗ್ಗೆ, ಮಧ್ಯಾಹ್ನ ಅಥವಾ ಸಂಜೆ?',
+    'day': 'ಯಾವ ದಿನ: ಇಂದು, ನಾಳೆ ಅಥವಾ ನಾಡಿದ್ದು?',
+    'human': 'ನಮ್ಮ ತಂಡದ ಸದಸ್ಯರು ನಿಮ್ಮ ಡೆಲಿವರಿ ನೋಡುತ್ತಿದ್ದಾರೆ. ನಿಮ್ಮ ಸಂದೇಶ ಅವರಿಗೆ ತಲುಪಿದೆ.',
+    'handoff': 'ನಮ್ಮ ತಂಡ ಈ ಡೆಲಿವರಿಗೆ ಸಹಾಯ ಮಾಡುತ್ತದೆ. ನಿಮ್ಮ ಸಂದೇಶ ದಾಖಲಾಗಿದೆ.',
+    'closed': 'ಈ ಸಂಭಾಷಣೆ ಮುಗಿದಿದೆ. ಸಹಾಯ ಬೇಕಿದ್ದರೆ ಮಾರಾಟಗಾರರನ್ನು ಸಂಪರ್ಕಿಸಿ.'}
+
+# Kannada is language index 4.
+for _key, _text in KANNADA.items():
+    M[_key].append(_text)
+M["done"][0] = "All set ✅ Your request is updated. Thank you!"
+M["confirm"][0] = "Please confirm: *{x}*\nReply *YES* to confirm or *NO* to change."
+M["help"] = [
+    "Sorry, I didn't get that. For your delivery, you can reply like *tomorrow evening* or *Monday 10:30 am*, send a new address, or type *cancel*.",
+    "Maaf kijiye, samajh nahi aaya. Delivery ke liye *kal shaam* jaisa likhein, naya address bhejein, ya *cancel* likhein.",
+    "माफ़ कीजिए, समझ नहीं आया। डिलीवरी के लिए *कल शाम* जैसा लिखें, नया पता भेजें या *वापस* लिखें।",
+    "மன்னிக்கவும், புரியவில்லை. *நாளை மாலை* என அனுப்பவும், புதிய முகவரி அனுப்பவும் அல்லது *வேண்டாம்* என எழுதவும்.",
+    "ಕ್ಷಮಿಸಿ, ಅರ್ಥವಾಗಲಿಲ್ಲ. ಡೆಲಿವರಿಗಾಗಿ *ನಾಳೆ ಸಂಜೆ* ಎಂದು ಬರೆಯಿರಿ, ಹೊಸ ವಿಳಾಸ ಕಳುಹಿಸಿ ಅಥವಾ *ಬೇಡ* ಎಂದು ಬರೆಯಿರಿ.",
+]
+
+SLOT_NAMES = {
+    "morning": ["morning", "subah", "सुबह", "காலை", "ಬೆಳಿಗ್ಗೆ"],
+    "afternoon": ["afternoon", "dopahar", "दोपहर", "மதியம்", "ಮಧ್ಯಾಹ್ನ"],
+    "evening": ["evening", "shaam", "शाम", "மாலை", "ಸಂಜೆ"],
+}
+
+WHY = {
+    "CUSTOMER_NOT_REACHABLE": ["our delivery partner couldn't reach you", "delivery partner aapse contact nahi kar paya", "डिलीवरी पार्टनर आपसे संपर्क नहीं कर पाया", "எங்களால் உங்களை தொடர்பு கொள்ள முடியவில்லை", "ನಮ್ಮ ಡೆಲಿವರಿ ಸಿಬ್ಬಂದಿಗೆ ನಿಮ್ಮನ್ನು ಸಂಪರ್ಕಿಸಲು ಆಗಲಿಲ್ಲ"],
+    "ADDRESS_ISSUE": ["we couldn't find your address", "aapka address nahi mila", "आपका पता नहीं मिला", "உங்கள் முகவரியை கண்டுபிடிக்க முடியவில்லை", "ನಿಮ್ಮ ವಿಳಾಸ ಸಿಗಲಿಲ್ಲ"],
+    "FUTURE_DELIVERY_REQUESTED": ["you asked for it to be delivered later", "aapne baad mein delivery maangi thi", "आपने बाद में डिलीवरी माँगी थी", "பின்னர் டெலிவரி செய்யக் கேட்டீர்கள்", "ನೀವು ನಂತರ ಡೆಲಿವರಿ ಕೇಳಿದ್ದೀರಿ"],
+    "CUSTOMER_REFUSED": ["it was marked as refused", "yeh refused mark hua hai", "यह अस्वीकार दर्ज हुआ है", "அது மறுக்கப்பட்டதாக பதிவானது", "ಅದು ನಿರಾಕರಿಸಲಾಗಿದೆ ಎಂದು ದಾಖಲಾಗಿದೆ"],
+    "COD_NOT_READY": ["the cash wasn't ready", "cash ready nahi tha", "नकद तैयार नहीं था", "பணம் தயாராக இல்லை", "ಹಣ ಸಿದ್ಧವಿರಲಿಲ್ಲ"],
+}
+HELLO = [
+    "Hi 👋 We couldn't complete your *{brand}* delivery because {why}.",
+    "Namaste 👋 Aapki *{brand}* delivery nahi ho payi kyunki {why}.",
+    "नमस्ते 👋 आपकी *{brand}* डिलीवरी नहीं हो पाई क्योंकि {why}।",
+    "வணக்கம் 👋 உங்கள் *{brand}* டெலிவரி நடக்கவில்லை: {why}.",
+    "ನಮಸ್ಕಾರ 👋 ನಿಮ್ಮ *{brand}* ಡೆಲಿವರಿ ಆಗಲಿಲ್ಲ: {why}.",
+]
+ASK_ADDRESS = [
+    "Please send your *house no, street, area, landmark, 6-digit pincode* (separated by commas).",
+    "Apna *house no, street, area, landmark, 6-digit pincode* comma ke saath bhejein.",
+    "कृपया *मकान नंबर, गली, क्षेत्र, लैंडमार्क, पिनकोड* कॉमा लगाकर भेजें।",
+    "*வீட்டு எண், தெரு, பகுதி, அடையாளம், பின்கோடு* அனுப்பவும்.",
+    "*ಮನೆ ಸಂಖ್ಯೆ, ರಸ್ತೆ, ಪ್ರದೇಶ, ಗುರುತು, ಪಿನ್‌ಕೋಡ್* ಕಳುಹಿಸಿ.",
+]
+ASK_TIME = ["When should we try again? Reply with a number:", "Dobara kab aayein? Number bhejein:", "दोबारा कब आएँ? नंबर भेजें:", "மீண்டும் எப்போது வரலாம்? எண்ணை அனுப்பவும்:", "ಮತ್ತೆ ಯಾವಾಗ ಬರಬೇಕು? ಸಂಖ್ಯೆ ಕಳುಹಿಸಿ:"]
+PAY = ["Pay online now", "Online pay karein", "ऑनलाइन भुगतान करें", "ஆன்லைனில் செலுத்த", "ಆನ್‌ಲೈನ್‌ನಲ್ಲಿ ಪಾವತಿಸಿ"]
+CANCEL = ["Cancel the order", "Order cancel karein", "ऑर्डर रद्द करें", "ஆர்டரை ரத்து செய்ய", "ಆರ್ಡರ್ ರದ್ದುಮಾಡಿ"]
+FOOT = ["Or type your own, e.g. *Monday 10:30 am*. Reply STOP to opt out.", "Ya khud likhein, jaise *kal shaam*. Band karne ke liye STOP.", "या खुद लिखें, जैसे *कल शाम*। बंद करने के लिए STOP।", "அல்லது *நாளை மாலை* என எழுதவும். நிறுத்த STOP.", "ಅಥವಾ *ನಾಳೆ ಸಂಜೆ* ಎಂದು ಬರೆಯಿರಿ. ನಿಲ್ಲಿಸಲು STOP."]
+
+
+def first_delivery_day():
+    day = datetime.now(IST).date() + timedelta(days=1)
+    return day + timedelta(days=1) if day.weekday() == 6 else day
+
+
+def slot_label(date, slot, language):
+    return f"{date.strftime('%a, %d %b')}, {SLOT_NAMES[slot][language]}"
+
+
+def opening(conversation, brand):
+    language = conversation.get("lang", 0)
+    reason = conversation.get("reason_code")
+    if reason not in WHY:
+        return M["ask"][language].format(brand=brand)
+    head = HELLO[language].format(brand=brand, why=WHY[reason][language])
+    if reason == "ADDRESS_ISSUE":
+        return f"{head}\n\n{ASK_ADDRESS[language]}\n\nReply STOP to opt out."
+    day = first_delivery_day()
+    first = PAY[language] if reason == "COD_NOT_READY" else slot_label(day, "morning", language)
+    return (f"{head}\n\n{ASK_TIME[language]}\n1️⃣ {first}\n2️⃣ {slot_label(day, 'evening', language)}"
+            f"\n3️⃣ {CANCEL[language]}\n\n{FOOT[language]}")
+
+
 async def say(conversation, key, **kwargs):
     """Return one localized reply and record only its template category."""
     language = conversation.get("lang", 0)
-    language = language if language in range(4) else 0
-
-    message = M[key][language].format(**kwargs)
+    language = language if language in range(5) else 0
+    conversation["lang"] = language
     conversation.setdefault("timeline", []).append(("agent", key))
-    return [{"text": message}]
+    if key == "ask":
+        return [{"text": opening(conversation, kwargs.get("brand") or "your")}]
+    return [{"text": M[key][language].format(**kwargs)}]
 
 
 async def propose(conversation, action, body, summary):
     """Save an action for explicit customer confirmation."""
     conversation["pending"] = (action, body)
+    conversation["summary"] = summary
+    conversation.pop("partial", None)
     return await say(conversation, "confirm", x=summary)
 
 
@@ -244,27 +381,26 @@ def is_stop(text):
     return bool(
         has(
             text.strip(),
-            r"^stop\W*$|stop (messag|send|bhej)|message mat bhej",
+            r"^stop\W*$|stop (messag|send|bhej)|message mat bhej|^ನಿಲ್ಲಿಸಿ\W*$",
         )
     )
+
+
+YES = r"yes|yeah|yep|y|haan|han|ha|ji|ok|okay|correct|confirm|confirmed|sure|please|plz|sahi|theek|thik|hai|bilkul|sari|aama|👍|हाँ|हां|जी|ठीक|है|सही|ஆம்|ஆமாம்|சரி|haudu|houdu|ಹೌದು|ಸರಿ|ಓಕೆ"
+NO = r"no|nope|n|nahi|nahin|नहीं|இல்லை|வேண்டாம்|ಇಲ್ಲ|ಬೇಡ|illa|beda"
+
+
+def _only(text, words):
+    tokens = [t for t in re.split(r"[\s,.!।]+", text.strip().lower()) if t]
+    return bool(tokens) and all(re.fullmatch(words, t) for t in tokens)
 
 
 def is_yes(text):
-    return bool(
-        has(
-            text.strip(),
-            r"^\W*(yes|haan|ha|ok|okay|correct|हाँ|हां|ஆம்)(\W+(correct|please|sahi hai|sahi|सही है|சரி))?\W*$",
-        )
-    )
+    return _only(text, YES)
 
 
 def is_no(text):
-    return bool(
-        has(
-            text.strip(),
-            r"^\W*(no|nahi|नहीं|இல்லை)\W*$",
-        )
-    )
+    return _only(text, NO)
 
 
 async def check_pincode(tms, code):
@@ -280,7 +416,7 @@ async def check_pincode(tms, code):
 
 
 async def handle(conversation, text, tms):
-    text = (text or "").strip()
+    text = plain_digits((text or "").strip())
 
     if not text:
         return await say(conversation, "ask", brand=conversation.get("brand", "your"))
@@ -315,7 +451,7 @@ async def handle(conversation, text, tms):
         return []
 
     # Update language when the customer uses a detectable non-English language.
-    if has(text, r"[\u0B80-\u0BFF\u0900-\u097F]") or lang(text) == 1:
+    if has(text, r"[\u0B80-\u0BFF\u0900-\u097F\u0C80-\u0CFF]") or lang(text) == 1:
         conversation["lang"] = lang(text)
 
     # Handle abusive messages politely and close the automated conversation.
@@ -360,8 +496,25 @@ async def handle(conversation, text, tms):
             conversation.setdefault("timeline", []).append(("tms", action))
             return await say(conversation, "done")
 
-        # Avoid accidentally replacing a pending action with another one.
-        return await say(conversation, "confirm", x="the pending request")
+        # A different request ("no, Tuesday morning") replaces the proposal.
+        conversation["pending"] = None
+        output = await handle(conversation, re.sub(r"^\s*(no|nahi|नहीं|இல்லை)\b[\s,]*", "", text, flags=re.I), tms)
+        if conversation.get("pending") or conversation.get("status") != "open":
+            return output
+        conversation["pending"] = pending
+        return await say(conversation, "confirm", x=conversation.get("summary", "the pending request"))
+
+    choice = re.fullmatch(r"\s*([123])[.)️⃣]*\s*", text)
+    if choice and conversation.get("reason_code") in WHY and conversation.get("reason_code") != "ADDRESS_ISSUE":
+        number = choice.group(1)
+        if number == "3":
+            return await propose(conversation, "rto", {"reason": "customer declined"}, CANCEL[conversation.get("lang", 0)])
+        if number == "1" and conversation["reason_code"] == "COD_NOT_READY":
+            return await propose(conversation, "payment-mode", {"mode": "prepaid"}, PAY[conversation.get("lang", 0)])
+        day = first_delivery_day()
+        picked = "morning" if number == "1" else "evening"
+        body = {"date": str(day), "slot": picked, "note": "customer request"}
+        return await propose(conversation, "reattempt", body, slot_label(day, picked, conversation.get("lang", 0)))
 
     # Corrected address and pincode.
     pin = re.search(r"(?<!\d)\d{5,6}(?!\d)", text)
@@ -369,7 +522,8 @@ async def handle(conversation, text, tms):
     if pin:
         address = (
             parse_address(text)
-            if text.count(",") >= 2
+            if text.count(",") >= 2 or has(
+                text, r"road|street|flat|house|nagar|cross|main|block|sector|lane|apartment|गली|सड़क|தெரு")
             else conversation.get("address")
         )
 
@@ -412,7 +566,7 @@ async def handle(conversation, text, tms):
     # Switch to prepaid payment.
     if has(
         text,
-        r"online|upi|prepaid|pay online|ऑनलाइन|ஆன்லைன",
+        r"online|\bupi\b|prepaid|ऑनलाइन|ஆன்லைன|ಆನ್\u200c?ಲೈನ್",
     ):
         return await propose(
             conversation,
@@ -426,7 +580,7 @@ async def handle(conversation, text, tms):
         text,
         r"never ordered|order hi nahi|don't want|dont want|"
         r"nahi chahiye|cancel|return|wapas|नहीं चाहिए|ऑर्डर नहीं|"
-        r"वापस|வேண்டாம்|ஆர்டர் செய்யவில்லை",
+        r"वापस|வேண்டாம்|ஆர்டர் செய்யவில்லை|ಬೇಡ|ರದ್ದು|ವಾಪಸ್|\bbeda\b",
     ):
         return await propose(
             conversation,
@@ -443,14 +597,23 @@ async def handle(conversation, text, tms):
         (
             name
             for name, pattern in [
-                ("morning", r"morning|subah|सुबह|காலை"),
-                ("afternoon", r"afternoon|dopahar|दोपहर|மதியம்"),
-                ("evening", r"evening|shaam|शाम|மாலை"),
+                ("morning", r"morning|subah|सुबह|காலை|beli?gg?e|belagge|ಬೆಳಿಗ್ಗೆ|ಬೆಳಗ್ಗೆ|ಮಾರ್ನಿಂಗ್"),
+                ("afternoon", r"afternoon|dopahar|दोपहर|மதியம்|madhyahna|ಮಧ್ಯಾಹ್ನ"),
+                ("evening", r"evening|shaam|शाम|மாலை|sanje|ಸಂಜೆ|ಈವ್ನಿಂಗ್"),
             ]
             if has(text, pattern)
         ),
         None,
     )
+
+    asked_slot, asked_time = clock_slot(text)
+    slot = slot or asked_slot
+
+    partial = conversation.get("partial") or {}
+    if requested_date is None and slot and not date_recognized and partial.get("date"):
+        requested_date = partial["date"]
+    if slot is None and requested_date is not None:
+        slot = partial.get("slot")
 
     if date_recognized and requested_date is None:
         return await say(conversation, "date")
@@ -459,14 +622,14 @@ async def handle(conversation, text, tms):
         body = {
             "date": str(requested_date),
             "slot": slot,
-            "note": "customer request",
+            "note": "customer request" + (f", prefers {asked_time}" if asked_time else ""),
         }
 
         return await propose(
             conversation,
             "reattempt",
             body,
-            f"{body['date']} {slot}",
+            slot_label(datetime.strptime(body["date"], "%Y-%m-%d").date(), slot, conversation.get("lang", 0)),
         )
 
     # AI is a fallback classifier only. All safety checks and deterministic
@@ -520,49 +683,15 @@ async def handle(conversation, text, tms):
                     f"{body['date']} {selected_slot}",
                 )
 
-    return await say(
-        conversation,
-        "ask",
-        brand=conversation.get("brand", "your"),
-    )
+    if requested_date is not None or slot:
+        conversation["partial"] = {
+            "date": str(requested_date) if requested_date else partial.get("date"),
+            "slot": slot or partial.get("slot"),
+        }
+        return await say(conversation, "slot" if requested_date else "day")
 
-
-# Opening message per failure reason: English, Hinglish, Hindi, Tamil.
-REASON_ASK = {
-    "CUSTOMER_NOT_REACHABLE": [
-        "We couldn't reach you for your {brand} delivery. Reply with a day and time (morning/afternoon/evening). Reply STOP to opt out.",
-        "Aapki {brand} delivery ke liye aapse contact nahi ho paya. Din aur time (subah/dopahar/shaam) likhein. Band karne ke liye STOP.",
-        "आपकी {brand} डिलीवरी के लिए आपसे संपर्क नहीं हो पाया। दिन और समय (सुबह/दोपहर/शाम) लिखें। बंद करने के लिए STOP।",
-        "உங்கள் {brand} டெலிவரிக்காக உங்களை தொடர்பு கொள்ள முடியவில்லை. நாள் மற்றும் நேரம் (காலை/மதியம்/மாலை) அனுப்பவும். நிறுத்த STOP."],
-    "ADDRESS_ISSUE": [
-        "We couldn't find the address for your {brand} order. Send house number, street, landmark and 6-digit pincode, separated by commas. Reply STOP to opt out.",
-        "Aapke {brand} order ka address nahi mila. House number, street, landmark aur 6-digit pincode comma ke saath bhejein. Band karne ke liye STOP.",
-        "आपके {brand} ऑर्डर का पता नहीं मिला। मकान नंबर, गली, लैंडमार्क और 6 अंकों का पिनकोड कॉमा लगाकर भेजें। बंद करने के लिए STOP।",
-        "உங்கள் {brand} ஆர்டரின் முகவரி கிடைக்கவில்லை. வீட்டு எண், தெரு, அடையாளம், 6 இலக்க பின்கோடு ஆகியவற்றை காற்புள்ளியுடன் அனுப்பவும். நிறுத்த STOP."],
-    "FUTURE_DELIVERY_REQUESTED": [
-        "You asked for your {brand} order later. Reply with a day and time (morning/afternoon/evening) within 3 days. Reply STOP to opt out.",
-        "Aapne {brand} delivery baad mein maangi thi. 3 din ke andar ka din aur time (subah/dopahar/shaam) likhein. Band karne ke liye STOP.",
-        "आपने {brand} डिलीवरी बाद में माँगी थी। 3 दिन के अंदर का दिन और समय लिखें। बंद करने के लिए STOP।",
-        "{brand} டெலிவரியை பின்னர் கேட்டீர்கள். 3 நாட்களுக்குள் நாள் மற்றும் நேரம் அனுப்பவும். நிறுத்த STOP."],
-    "CUSTOMER_REFUSED": [
-        "Your {brand} delivery was marked as refused. If you still want it, reply with a day and time. If not, reply 'return'. Reply STOP to opt out.",
-        "Aapki {brand} delivery refused mark hui hai. Chahiye toh din aur time likhein, nahi toh 'return'. Band karne ke liye STOP.",
-        "आपकी {brand} डिलीवरी अस्वीकार दर्ज हुई है। चाहिए तो दिन और समय लिखें, नहीं तो 'वापस'। बंद करने के लिए STOP।",
-        "உங்கள் {brand} டெலிவரி மறுக்கப்பட்டதாக பதிவாகியுள்ளது. வேண்டுமெனில் நாள் மற்றும் நேரம், இல்லையெனில் 'வேண்டாம்' என அனுப்பவும். நிறுத்த STOP."],
-    "COD_NOT_READY": [
-        "Cash wasn't ready for your {brand} order. Reply 'pay online', or a day and time when you'll have cash. Reply STOP to opt out.",
-        "Aapke {brand} order ke liye cash ready nahi tha. 'online pay' likhein, ya din aur time batayein. Band karne ke liye STOP.",
-        "आपके {brand} ऑर्डर के लिए नकद तैयार नहीं था। 'ऑनलाइन' लिखें, या दिन और समय बताएँ। बंद करने के लिए STOP।",
-        "உங்கள் {brand} ஆர்டருக்கு பணம் தயாராக இல்லை. 'ஆன்லைன்' அல்லது நாள் மற்றும் நேரம் அனுப்பவும். நிறுத்த STOP."],
-}
-
-_say = say
-
-async def say(conversation, key, **kwargs):
-    options = REASON_ASK.get(conversation.get("reason_code"))
-    if key != "ask" or not options:
-        return await _say(conversation, key, **kwargs)
-    language = conversation.get("lang", 0)
-    language = language if language in range(4) else 0
-    conversation.setdefault("timeline", []).append(("agent", key))
-    return [{"text": options[language].format(**kwargs)}]
+    conversation["unclear"] = conversation.get("unclear", 0) + 1
+    if conversation["unclear"] >= 3:
+        conversation["status"] = "handoff"
+        return await say(conversation, "handoff")
+    return await say(conversation, "help")

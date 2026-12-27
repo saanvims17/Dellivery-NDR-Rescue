@@ -446,7 +446,7 @@
     $("login").onsubmit = async e => { e.preventDefault(); pw = $("pw").value; await load(); $("login").hidden = true; $("app").hidden = $("new").hidden = false; clearInterval(timer); timer = setInterval(refresh, 4000) };
     $("take").onclick = () => act("takeover"); $("rel").onclick = () => act("release");
     const reply = () => { const v = $("t").value.trim(); if (v) { $("t").value = ""; act("send", v) } }; $("send").onclick = reply; $("t").onkeydown = e => { if (e.key == "Enter") reply() };
-    $("new").onclick = async () => { $("new").disabled = true; try { id = (await api("/api/ops-new", {})).id; tab = "all"; $("q").value = ""; refresh() } finally { $("new").disabled = false } };
+    $("new").onclick = async () => { $("new").disabled = true; try { const r = await api("/api/ops-new", {}); id = r.id; tab = "all"; $("q").value = ""; await refresh(); $("err").textContent = "WhatsApp: " + r.whatsapp.replaceAll("_", " ") } finally { $("new").disabled = false } };
     $("q").oninput = () => load();
     $("canned").append(...["Which day and time suits you?", "Please share your house number, landmark and pincode.", "Thank you, our team is checking this."].map(x => { const b = el("button", x); b.onclick = () => { $("t").value = x; $("t").focus() }; return b }));
 </script>

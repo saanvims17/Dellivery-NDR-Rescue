@@ -1,19 +1,31 @@
 # Dellivery NDR rescue
-## Setup
-    pip install -r requirements.txt pytest
-    cp .env.example .env   # fill in, then: set -a; . ./.env; set +a
-    uvicorn app.main:app
-Console at `/` (login: OPS_PASSWORD). Tests: `python -m pytest`. Eval: `python eval.py sample_conversations.jsonl`.
+
+## Run with real WhatsApp (Twilio sandbox)
+1. `pip install -r requirements.txt pytest`
+2. `cp .env.example .env`
+3. TMS key: `python -c "import httpx;print(httpx.post('https://em6eedf3kv.ap-south-1.awsapprunner.com/v1/sandbox/tenants',json={'name':'ndr'},timeout=30).json())"` and put it in `TMS_KEY` (`demo` = simulated TMS).
+4. Twilio Console: open the WhatsApp Sandbox, send `join <code>` from your phone to the sandbox number. Copy Account SID and Auth Token into `.env`, set `DEMO_CUSTOMER_PHONE=+91...`, `OPS_PASSWORD`.
+5. `ngrok http 8000`; put the https URL in `TWILIO_PUBLIC_BASE_URL`.
+6. Sandbox settings, "When a message comes in": `<that URL>/webhooks/twilio/whatsapp` (POST).
+Check delivery first: `python check_whatsapp.py`.
+7. `uvicorn app.main:app --env-file .env`, open http://localhost:8000, sign in, press **New test shipment**.
+
+The sandbox only reaches joined numbers, free-form messages need a message from you in the last 24 h, and the join expires after 3 days (send `join <code>` again).
+Sending STOP also opts your number out locally: delete `ndr.db*` to test again. Twilio's sandbox may treat STOP as leaving the sandbox; rejoin afterwards.
+
+## TMS webhook (optional)
+Register `<public URL>/api/webhook?token=<WEBHOOK_SECRET>` with `POST /v1/webhooks`.
+
+## Tests
+`python -m pytest` and `python eval.py sample_conversations.jsonl`.
 
 ## WhatsApp configuration
 Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`, `TWILIO_PUBLIC_BASE_URL`, and a stable `PHONE_HASH_SECRET`. For demo TMS events without a valid customer number, set `DEMO_CUSTOMER_PHONE` to the WhatsApp number joined to your Twilio Sandbox. Recipient numbers are encrypted at rest; the same `PHONE_HASH_SECRET` is used for sender matching and recipient encryption, so do not rotate it while conversations are active. Configure the Twilio Sandbox inbound webhook as `https://YOUR_PUBLIC_HOST/webhooks/twilio/whatsapp` (POST). Human takeover replies and reminders are sent through Twilio; automated inbound replies are returned as TwiML.
 
 ## Feature status
-Built: TMS client, rule-based agent, eval hooks, reminder, handoff, takeover, metrics, polling, webhook.
+Built: TMS client, rule-based agent (optional LLM intent fallback), WhatsApp, eval hooks, reminder, opt-out, takeover, metrics, polling, webhook.
 Not built: per-brand config, voice, cost report.
 
 ## AI usage log
 - Claude (Anthropic): wrote the initial code, tests and docs from the pilot pack. Add your own changes here.
-
-## Demo mode
-Set `TMS_KEY=demo` to use a simulated TMS. Nothing is sent to the real sandbox, and the live TMS flow is not yet verified.
+- Claude (Anthropic): fixed WhatsApp delivery, routing, agent and TMS issues.
