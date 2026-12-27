@@ -1438,7 +1438,7 @@ def remind_due(now: float) -> list[str]:
     due = []
 
     for conversation in everything():
-        if conversation.get("status") != "open":
+        if conversation.get("status") != "open" or conversation.get("pending"):
             continue
 
         chat_history = conversation.get("chat", [])
@@ -1463,7 +1463,7 @@ async def remind(cid: str):
     async with locks[cid]:
         conversation = load(cid)
 
-        if conversation.get("status") != "open":
+        if conversation.get("status") != "open" or conversation.get("pending"):
             return
 
         if conversation.get("reminded"):
