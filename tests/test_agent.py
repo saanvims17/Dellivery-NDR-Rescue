@@ -3,7 +3,7 @@ import asyncio
 import hashlib
 import hmac
 
-from app.agent import handle, valid_webhook_signature
+from app.agent import handle, parse_requested_date, valid_webhook_signature
 
 
 class Fake:
@@ -75,7 +75,7 @@ def test_delivery_request_returns_prompt():
 
 def test_write_only_after_yes_and_only_once():
     conversation, writes, outputs = run(
-        "tomorrow evening",
+        "day after tomorrow evening",
         "yes",
         "yes"
     )
@@ -88,7 +88,7 @@ def test_write_only_after_yes_and_only_once():
 
 def test_no_cancels_pending_action():
     conversation, writes, outputs = run(
-        "tomorrow evening",
+        "day after tomorrow evening",
         "no"
     )
 
@@ -170,7 +170,7 @@ def test_opted_out_customer_cannot_continue():
     tms = Fake()
 
     outputs = asyncio.run(
-        handle(conversation, "tomorrow evening", tms)
+        handle(conversation, "day after tomorrow evening", tms)
     )
 
     assert outputs == []
@@ -310,8 +310,8 @@ def test_invalid_pincode_does_not_write():
 # Delivery scheduling tests
 # ---------------------------------------------------------
 
-def test_tomorrow_evening_creates_reattempt():
-    conversation, writes, outputs = run("tomorrow evening")
+def test_day_after_tomorrow_evening_creates_reattempt():
+    conversation, writes, outputs = run("day after tomorrow evening")
 
     assert conversation["pending"] is not None
 
@@ -323,8 +323,8 @@ def test_tomorrow_evening_creates_reattempt():
     assert writes == []
 
 
-def test_tomorrow_morning_creates_morning_slot():
-    conversation, writes, outputs = run("tomorrow morning")
+def test_day_after_tomorrow_morning_creates_morning_slot():
+    conversation, writes, outputs = run("day after tomorrow morning")
 
     action, body = conversation["pending"]
 
@@ -417,3 +417,145 @@ def test_webhook_signature_rejects_non_bytes_body():
         '{"awb":"123"}',
         "sha256=" + "0" * 64
     )
+
+# ---------------------------------------------------------
+# Date parser regression tests
+# Reference date: Saturday, 26 December 2026
+# ---------------------------------------------------------
+
+from datetime import date
+
+
+def test_monday_is_recognized():
+    requested, recognized = parse_requested_date(
+        "Monday evening", today=date(2026, 12, 26)
+    )
+    assert recognized is True
+    assert requested == date(2026, 12, 28)
+
+
+def test_sunday_is_rejected():
+    requested, recognized = parse_requested_date(
+        "Sunday morning", today=date(2026, 12, 26)
+    )
+    assert recognized is True
+    assert requested is None
+
+
+def test_tomorrow_sunday_is_rejected():
+    requested, recognized = parse_requested_date(
+        "tomorrow evening", today=date(2026, 12, 26)
+    )
+    assert recognized is True
+    assert requested is None
+
+
+def test_four_days_ahead_is_rejected():
+    requested, recognized = parse_requested_date(
+        "Wednesday evening", today=date(2026, 12, 26)
+    )
+    assert recognized is True
+    assert requested is None
+
+
+def test_day_after_tomorrow_is_allowed():
+    requested, recognized = parse_requested_date(
+        "day after tomorrow evening", today=date(2026, 12, 26)
+    )
+    assert recognized is True
+    assert requested == date(2026, 12, 28)
+
+
+def test_three_days_ahead_is_allowed():
+    requested, recognized = parse_requested_date(
+        "Tuesday evening", today=date(2026, 12, 26)
+    )
+    assert recognized is True
+    assert requested == date(2026, 12, 29)
+
+
+def test_ai_fallback_understands_ambiguous_reattempt(monkeypatch):
+    async def fake_classifier(text):
+        return {
+            "intent": "reattempt",
+            "date_expression": "day after tomorrow",
+            "slot": "evening",
+            "confidence": 0.96,
+        }
+
+    monkeypatch.setattr("app.agent.classify_intent", fake_classifier)
+    monkeypatch.setattr(
+        "app.agent.parse_requested_date",
+        lambda text: parse_requested_date(text, today=date(2026, 12, 26)),
+    )
+
+    conversation = make_conversation()
+    tms = Fake()
+
+    asyncio.run(
+        handle(conversation, "I can be home day after tomorrow after work", tms)
+    )
+
+    action, body = conversation["pending"]
+    assert action == "reattempt"
+    assert body["date"] == "2026-12-28"
+    assert body["slot"] == "evening"
+    assert tms.writes == []
+
+
+def test_ai_payment_intent_still_requires_confirmation(monkeypatch):
+    async def fake_classifier(text):
+        return {
+            "intent": "payment",
+            "date_expression": "",
+            "slot": "unknown",
+            "confidence": 0.95,
+        }
+
+    monkeypatch.setattr("app.agent.classify_intent", fake_classifier)
+
+    conversation = make_conversation()
+    tms = Fake()
+
+    asyncio.run(handle(conversation, "I prefer paying digitally", tms))
+
+    assert conversation["pending"][0] == "payment-mode"
+    assert tms.writes == []
+
+
+def test_ai_failure_falls_back_without_tms_write(monkeypatch):
+    async def fake_classifier(text):
+        raise RuntimeError("API unavailable")
+
+    monkeypatch.setattr("app.agent.classify_intent", fake_classifier)
+
+    conversation = make_conversation()
+    tms = Fake()
+
+    outputs = asyncio.run(handle(conversation, "some unclear request", tms))
+
+    assert outputs
+    assert conversation["pending"] is None
+    assert tms.writes == []
+
+
+def test_sunday_reattempt_is_rejected():
+    from datetime import date
+    from app.agent import parse_requested_date
+
+    # Saturday, 26 December 2026
+    assert parse_requested_date("tomorrow", today=date(2026, 12, 26)) == (
+        None, True
+    )
+    assert parse_requested_date(
+        "tomorrow evening", today=date(2026, 12, 26)
+    ) == (None, True)
+
+
+def test_monday_reattempt_is_accepted():
+    from datetime import date
+    from app.agent import parse_requested_date
+
+    assert parse_requested_date(
+        "day after tomorrow", today=date(2026, 12, 26)
+    ) == (date(2026, 12, 28), True)

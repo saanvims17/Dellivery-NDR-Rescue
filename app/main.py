@@ -15,11 +15,19 @@ from statistics import median
 from urllib.parse import quote
 
 from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from .agent import handle, say, valid_webhook_signature
 from .tms import TMS
+from .whatsapp import (
+    normalize_phone,
+    phone_digest,
+    parse_form,
+    valid_twilio_signature,
+    twiml,
+    send_whatsapp_message,
+)
 
 
 # =========================================================
@@ -34,6 +42,17 @@ DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 KEY = os.getenv("TMS_KEY", "").strip()
 OPS = os.getenv("OPS_PASSWORD", "")
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET", "")
+TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN", "")
+PHONE_HASH_SECRET = os.getenv("PHONE_HASH_SECRET", "")
+TWILIO_PUBLIC_BASE_URL = os.getenv("TWILIO_PUBLIC_BASE_URL", "").rstrip("/")
+
+TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID", "").strip()
+TWILIO_WHATSAPP_FROM = os.getenv(
+    "TWILIO_WHATSAPP_FROM",
+    "+14155238886",
+).strip()
+DEMO_CUSTOMER_PHONE = os.getenv("DEMO_CUSTOMER_PHONE", "").strip()
+
 
 WAIT = max(60, int(os.getenv("REMIND_AFTER", "1800")))
 POLL_ENABLED = os.getenv("POLL", "0") == "1"
@@ -64,6 +83,24 @@ db.execute("""
         phone TEXT PRIMARY KEY
     )
 """)
+
+db.execute("""
+    CREATE TABLE IF NOT EXISTS twilio_messages (
+        sid TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL,
+        received_at REAL NOT NULL
+    )
+""")
+
+db.execute("""
+    CREATE TABLE IF NOT EXISTS twilio_outbound (
+        conversation_id TEXT PRIMARY KEY,
+        sid TEXT,
+        status TEXT NOT NULL,
+        created_at REAL NOT NULL
+    )
+""")
+
 
 # A conversation-specific key is kept in memory, never in SQLite.
 # Evaluation conversations therefore require the same app process
@@ -374,11 +411,16 @@ async def create(
             address = {}
 
         # Store a one-way hash instead of the customer's phone number.
-        raw_phone = str(customer.get("phone") or awb)
+        raw_phone = str(customer.get("phone") or "").strip()
 
-        phone_hash = hashlib.sha256(
-            raw_phone.encode("utf-8")
-        ).hexdigest()
+        # Use the same canonical E.164 representation as Twilio.
+        phone_hash = phone_digest(raw_phone, PHONE_HASH_SECRET) if raw_phone else None
+
+        # Preserve a non-matchable fallback when the TMS has no phone.
+        if not phone_hash:
+            phone_hash = hashlib.sha256(
+                awb.encode("utf-8")
+            ).hexdigest()
 
         preferred_language = str(
             customer.get("preferred_language", "en")
@@ -781,6 +823,94 @@ async def act(
 # Create test NDR
 # =========================================================
 
+async def send_initial_whatsapp(
+    conversation: dict,
+    recipient: str,
+) -> str:
+    """Send one initial greeting with database-backed duplicate protection."""
+
+    cid = conversation["id"]
+
+    if conversation.get("status") == "opted_out":
+        return "skipped_opted_out"
+
+    if not recipient:
+        return "skipped_missing_phone"
+
+    if not (
+        TWILIO_ACCOUNT_SID
+        and TWILIO_AUTH_TOKEN
+        and TWILIO_WHATSAPP_FROM
+    ):
+        return "skipped_not_configured"
+
+    greeting = next(
+        (
+            item.get("text", "")
+            for item in conversation.get("chat", [])
+            if item.get("who") == "agent" and item.get("text")
+        ),
+        "",
+    )
+
+    if not greeting:
+        return "skipped_no_greeting"
+
+    cursor = db.execute(
+        """
+        INSERT OR IGNORE INTO twilio_outbound
+        (conversation_id, sid, status, created_at)
+        VALUES (?, NULL, 'sending', ?)
+        """,
+        (cid, time.time()),
+    )
+
+    if cursor.rowcount == 0:
+        row = db.execute(
+            "SELECT status FROM twilio_outbound WHERE conversation_id = ?",
+            (cid,),
+        ).fetchone()
+        return row[0] if row else "duplicate_prevented"
+
+    try:
+        sid = await send_whatsapp_message(
+            TWILIO_ACCOUNT_SID,
+            TWILIO_AUTH_TOKEN,
+            TWILIO_WHATSAPP_FROM,
+            recipient,
+            greeting,
+        )
+
+        db.execute(
+            """
+            UPDATE twilio_outbound
+            SET sid = ?, status = 'sent'
+            WHERE conversation_id = ?
+            """,
+            (sid, cid),
+        )
+        timeline(conversation, "whatsapp_greeting_sent")
+        save(conversation)
+        return "sent"
+
+    except Exception as exc:
+        db.execute(
+            """
+            UPDATE twilio_outbound
+            SET status = 'failed'
+            WHERE conversation_id = ?
+            """,
+            (cid,),
+        )
+        timeline(
+            conversation,
+            "whatsapp_greeting_failed",
+            type(exc).__name__,
+        )
+        save(conversation)
+        return "failed"
+
+
 @app.post("/api/ops-new")
 async def new_test(
     x_ops: str = Header(default=""),
@@ -818,10 +948,146 @@ async def new_test(
         event_data,
     )
 
+    customer = event_data.get("customer") or {}
+    sandbox_phone = (
+        str(customer.get("phone") or "").strip()
+        if isinstance(customer, dict)
+        else ""
+    )
+
+    recipient = (
+        sandbox_phone
+        if normalize_phone(sandbox_phone)
+        else DEMO_CUSTOMER_PHONE
+    )
+
+    whatsapp_status = await send_initial_whatsapp(
+        conversation,
+        recipient,
+    )
+
     return {
         "id": conversation["id"],
         "awb": awb,
+        "whatsapp": whatsapp_status,
     }
+
+
+
+# =========================================================
+# Twilio WhatsApp inbound webhook
+# =========================================================
+
+@app.post("/webhooks/twilio/whatsapp")
+async def twilio_whatsapp(request: Request):
+    if not TWILIO_AUTH_TOKEN or not TWILIO_PUBLIC_BASE_URL or not PHONE_HASH_SECRET:
+        raise HTTPException(
+            status_code=503,
+            detail="Twilio integration is not configured",
+        )
+
+    raw_body = await request.body()
+    params = parse_form(raw_body)
+
+    # Twilio sends a single value for these fields.
+    def field(name: str) -> str:
+        values = params.get(name, [])
+        return values[0] if values else ""
+
+    signature = request.headers.get("X-Twilio-Signature", "")
+    callback_url = (
+        TWILIO_PUBLIC_BASE_URL + "/webhooks/twilio/whatsapp"
+    )
+
+    if not valid_twilio_signature(
+        TWILIO_AUTH_TOKEN,
+        callback_url,
+        params,
+        signature,
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid Twilio signature",
+        )
+
+    sender = field("From")
+    message = field("Body")
+    message_sid = field("MessageSid")
+
+    if not sender or not message_sid:
+        raise HTTPException(
+            status_code=400,
+            detail="Missing WhatsApp sender or MessageSid",
+        )
+
+    sender_hash = phone_digest(sender, PHONE_HASH_SECRET)
+
+    if not sender_hash:
+        return Response(
+            twiml(["We couldn't identify this delivery. Please contact the seller for help."]),
+            media_type="application/xml",
+        )
+
+    # Find the newest active conversation without storing the sender's raw phone number.
+    matching_conversations = []
+
+    for row in db.execute(
+        "SELECT id, data FROM conv ORDER BY rowid DESC"
+    ).fetchall():
+        try:
+            saved = json.loads(row[1])
+        except (TypeError, ValueError):
+            continue
+
+        if saved.get("phone") == sender_hash:
+            matching_conversations.append(
+                (row[0], saved.get("status"))
+            )
+
+    # Prefer the newest open conversation.
+    conversation_id = next(
+        (
+            cid for cid, status in matching_conversations
+            if status == "open"
+        ),
+        matching_conversations[0][0] if matching_conversations else None,
+    )
+
+    if not conversation_id:
+        return Response(
+            twiml(["We couldn't find an active delivery conversation for this number. Please contact the seller for assistance."]),
+            media_type="application/xml",
+        )
+
+    if not message.strip():
+        return Response(twiml([]), media_type="application/xml")
+
+    # The primary key makes concurrent/retried Twilio deliveries idempotent.
+    try:
+        db.execute(
+            """
+            INSERT INTO twilio_messages (sid, conversation_id, received_at)
+            VALUES (?, ?, ?)
+            """,
+            (message_sid, conversation_id, time.time()),
+        )
+    except sqlite3.IntegrityError:
+        return Response(twiml([]), media_type="application/xml")
+
+    try:
+        output = await receive(conversation_id, message)
+    except Exception:
+        # Allow Twilio to retry if processing did not complete.
+        db.execute(
+            "DELETE FROM twilio_messages WHERE sid = ?",
+            (message_sid,),
+        )
+        raise
+
+    return Response(
+        twiml([item["text"] for item in output]),
+        media_type="application/xml",
+    )
 
 
 # =========================================================

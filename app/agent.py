@@ -10,6 +10,8 @@ import hmac
 import re
 from datetime import datetime, timedelta, timezone
 
+from .intent import classify_intent
+
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
@@ -93,6 +95,12 @@ M = {
         "अब आपको संदेश नहीं भेजा जाएगा।",
         "இனி செய்தி அனுப்பப்படாது.",
     ],
+    "date": [
+        "That date is unavailable. Choose a date within the next 3 days, excluding Sunday.",
+        "Yeh date available nahi hai. Agle 3 din mein Sunday ke alawa koi date chunein.",
+        "यह तारीख उपलब्ध नहीं है। अगले 3 दिनों में रविवार के अलावा कोई तारीख चुनें।",
+        "அந்த தேதி கிடைக்கவில்லை. ஞாயிற்றுக்கிழமை தவிர அடுத்த 3 நாட்களில் ஒரு தேதியைத் தேர்ந்தெடுக்கவும்.",
+    ],
     "retry": [
         "I couldn't complete that update just now. Your request is still pending. Please reply YES to retry or NO to cancel.",
         "Abhi update nahi ho paya. Aapki request pending hai. Dobara try karne ke liye YES ya cancel karne ke liye NO bhejein.",
@@ -115,12 +123,45 @@ def lang(text):
     return 0
 
 
-def next_date(offset):
-    """Return the requested date, moving Sunday to Monday."""
-    date = datetime.now(IST).date() + timedelta(days=offset)
-    if date.weekday() == 6:
-        date += timedelta(days=1)
-    return date
+WEEKDAYS = {
+    "monday": 0,
+    "tuesday": 1,
+    "wednesday": 2,
+    "thursday": 3,
+    "friday": 4,
+    "saturday": 5,
+    "sunday": 6,
+}
+
+
+def parse_requested_date(text, today=None):
+    """Parse a requested delivery date within the next 3 days."""
+    today = today or datetime.now(IST).date()
+    text = text.lower()
+
+    offset = None
+
+    if has(text, r"day after tomorrow|day after|parso|परसों|நாளை மறுநாள்"):
+        offset = 2
+    elif has(text, r"tomorrow|\bkal\b|कल|நாளை"):
+        offset = 1
+    elif has(text, r"today|\baaj\b|आज|இன்று"):
+        offset = 0
+    else:
+        for weekday, weekday_number in WEEKDAYS.items():
+            if has(text, rf"\b{weekday}\b"):
+                offset = (weekday_number - today.weekday()) % 7
+                break
+
+    if offset is None:
+        return None, False
+
+    requested = today + timedelta(days=offset)
+
+    if offset > 3 or requested.weekday() == 6:
+        return None, True
+
+    return requested, True
 
 
 def parse_address(text):
@@ -377,14 +418,7 @@ async def handle(conversation, text, tms):
         )
 
     # Re-attempt date detection.
-    if has(text, r"day after tomorrow|day after|parso|परसों|நாளை மறுநாள்"):
-        offset = 2
-    elif has(text, r"tomorrow|\bkal\b|कल|நாளை"):
-        offset = 1
-    elif has(text, r"today|\baaj\b|आज|இன்று"):
-        offset = 0
-    else:
-        offset = None
+    requested_date, date_recognized = parse_requested_date(text)
 
     # Delivery slot detection.
     slot = next(
@@ -400,9 +434,12 @@ async def handle(conversation, text, tms):
         None,
     )
 
-    if offset is not None and slot:
+    if date_recognized and requested_date is None:
+        return await say(conversation, "date")
+
+    if requested_date is not None and slot:
         body = {
-            "date": str(next_date(offset)),
+            "date": str(requested_date),
             "slot": slot,
             "note": "customer request",
         }
@@ -413,6 +450,57 @@ async def handle(conversation, text, tms):
             body,
             f"{body['date']} {slot}",
         )
+
+    # AI is a fallback classifier only. All safety checks and deterministic
+    # rules above retain priority; the model cannot execute a TMS action.
+    try:
+        intent = await classify_intent(text)
+    except Exception:
+        intent = None
+
+    if intent and intent.get("confidence", 0) >= 0.90:
+        kind = intent.get("intent")
+
+        if kind == "payment":
+            return await propose(
+                conversation,
+                "payment-mode",
+                {"mode": "prepaid"},
+                "online / prepaid payment",
+            )
+
+        if kind == "return":
+            return await propose(
+                conversation,
+                "rto",
+                {"reason": "customer declined"},
+                "return / cancel",
+            )
+
+        if kind == "reattempt":
+            date_text = intent.get("date_expression") or text
+            requested, recognized = parse_requested_date(date_text)
+            ai_slot = intent.get("slot")
+            selected_slot = (
+                ai_slot if ai_slot in ("morning", "afternoon", "evening")
+                else slot
+            )
+
+            if recognized and requested is None:
+                return await say(conversation, "date")
+
+            if requested is not None and selected_slot:
+                body = {
+                    "date": str(requested),
+                    "slot": selected_slot,
+                    "note": "customer request",
+                }
+                return await propose(
+                    conversation,
+                    "reattempt",
+                    body,
+                    f"{body['date']} {selected_slot}",
+                )
 
     return await say(
         conversation,

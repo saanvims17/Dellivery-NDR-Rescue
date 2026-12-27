@@ -2,6 +2,7 @@
 import asyncio
 import hashlib
 import json
+import os
 import time
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -267,7 +268,7 @@ async def _demo_call(self, method, path, *args, **kwargs):
         n = uuid.uuid4().hex[:8]
         return {"awb": "DEMO" + n, "reason_code": "CUSTOMER_NOT_REACHABLE",
                 "brand": "Simulated demo",
-                "customer": {"name": "Test", "phone": n, "preferred_language": "en"},
+                "customer": {"name": "Test", "phone": os.getenv("DEMO_CUSTOMER_PHONE") or n, "preferred_language": "en"},
                 "address": {"line1": "12 MG Road", "city": "Bengaluru"}}
     return {}
 
