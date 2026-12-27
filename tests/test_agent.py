@@ -560,18 +560,16 @@ def test_detected_language_is_persisted_even_when_message_is_address_neutral():
 
 def test_english_reply_switches_customer_from_configured_hindi_to_english():
     conversation = make_conversation(lang=2)
-    outputs = asyncio.run(handle(conversation, "tomorrow evening", Fake()))
-    assert conversation["lang"] == 2  # English keywords are language-neutral.
-    assert conversation.get("language_source") is None
+    asyncio.run(handle(conversation, "tomorrow evening", Fake()))
+    assert conversation["lang"] == 0
+    assert conversation["language_source"] == "customer"
 
 
 def test_kannada_transliteration_updates_customer_language():
-    from app.agent import lang
-    from app.translit import english_words
-    text = english_words("ತುೇಸದಾಯ ೨೯ತಹ ದೇಚೇಮಬೇರ")
     conversation = make_conversation()
-    asyncio.run(handle(conversation, text, Fake()))
+    asyncio.run(handle(conversation, "ತುೇಸದಾಯ ೨೯ತಹ ದೇಚೇಮಬೇರ", Fake()))
     assert conversation["lang"] == 4
+    assert conversation["language_source"] == "customer"
 
 
 def test_hinglish_short_confirmation_words_detect_language():
