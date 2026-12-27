@@ -75,3 +75,42 @@ def test_hinglish_stop_bhejna_band_karo_opts_out_immediately():
     assert len(tms.writes) == 1
     assert tms.writes[0][1] == "opt-out"
     assert output and "opted out" in output[0]["text"].lower()
+
+
+
+def test_multiple_explicit_cities_require_clarification_before_any_tms_call():
+    conversation = make_conversation()
+    conversation["city"] = "Mumbai"
+    conversation["lang"] = 4
+    tms = FakeTMS()
+
+    message = (
+        "ಮನೆ ಸಂಖ್ಯೆ 24, 5ನೇ ಕ್ರಾಸ್, 2ನೇ ಮುಖ್ಯ ರಸ್ತೆ, ವಿಜಯನಗರ, "
+        "ಬಸ್ ನಿಲ್ದಾಣದ ಹತ್ತಿರ, ಬೆಂಗಳೂರು, Mumbai, 560040"
+    )
+    output = asyncio.run(handle(conversation, message, tms))
+
+    assert conversation["pending"] is None
+    assert conversation["address"]["city_conflict"] is True
+    assert tms.calls == []
+    assert tms.writes == []
+    assert output and "ಒಂದಕ್ಕಿಂತ ಹೆಚ್ಚು ನಗರಗಳು" in output[0]["text"]
+
+
+def test_single_explicit_city_is_not_marked_as_conflicting():
+    conversation = make_conversation()
+    tms = FakeTMS()
+
+    output = asyncio.run(
+        handle(
+            conversation,
+            "24 MG Road, Indiranagar, Bengaluru, 560038",
+            tms,
+        )
+    )
+
+    assert conversation["address"]["city"] == "bengaluru"
+    assert conversation["address"]["city_conflict"] is False
+    assert conversation["pending"] is not None
+    assert conversation["pending"][0] == "address"
+    assert tms.writes == []
