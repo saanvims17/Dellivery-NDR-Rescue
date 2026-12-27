@@ -551,7 +551,7 @@ def is_yes(text):
     # "Yes, correct", "Haan sahi hai", "हाँ, सही है", "ஆம், சரி".
     allowed_followers = {
         "correct", "right", "bilkul", "sahi", "hai", "theek", "thik",
-        "சரி", "ಹೌದು", "ಸರಿ",
+        "सही", "है", "ஆம்", "சரி", "ಹೌದು", "ಸರಿ",
     }
     return all(token in allowed_followers for token in tokens[1:])
 
