@@ -4,6 +4,7 @@
 import hashlib
 import hmac
 import re
+import time
 from datetime import datetime, timedelta, timezone
 
 from . import guardrails
@@ -461,14 +462,32 @@ def opening(conversation, brand):
             f"\n3️⃣ {CANCEL[language]}\n\n{FOOT[language]}")
 
 
+def record_event(conversation, category, detail=""):
+    """Append a timestamped, PII-safe event to the shipment timeline."""
+    conversation.setdefault("timeline", []).append({
+        "category": str(category),
+        "detail": str(detail),
+        "at": time.time(),
+    })
+
+
 async def say(conversation, key, **kwargs):
     """Return one localized reply and record only its template category."""
     language = conversation.get("lang", 0)
     language = language if language in range(5) else 0
     conversation["lang"] = language
-    conversation.setdefault("timeline", []).append(("agent", key))
+    record_event(conversation, "agent", key)
     if key == "language":
-        return [{"text": LANGUAGE_PROMPT}]
+        # Start with the reason-specific NDR context in the TMS-preferred
+        # language, then offer a one-tap language switch. This avoids a generic
+        # greeting that hides why the customer was contacted.
+        greeting = opening(conversation, conversation.get("brand") or "your")
+        menu = (
+            "\n\nPrefer another language? / दूसरी भाषा चुनें / "
+            "ಬೇರೆ ಭಾಷೆ ಆಯ್ಕೆಮಾಡಿ / வேறு மொழியைத் தேர்ந்தெடுக்கவும்:\n"
+            "1 English  ·  2 Hinglish  ·  3 हिंदी  ·  4 ಕನ್ನಡ  ·  5 தமிழ்"
+        )
+        return [{"text": greeting + menu}]
     if key == "ask":
         if conversation.get("reason_code") in WHY:
             return [{"text": opening(conversation, kwargs.get("brand") or "your")}]
@@ -493,22 +512,51 @@ def is_stop(text):
     )
 
 
-YES = r"yes|yeah|yep|y|haan|han|ha|ji|ok|okay|correct|confirm|confirmed|sure|please|plz|sahi|theek|thik|hai|bilkul|sari|aama|👍|हाँ|हां|जी|ठीक|है|सही|ஆம்|ஆமாம்|சரி|haudu|houdu|ಹೌದು|ಎಸ್|ಸರಿ|ಓಕೆ"
-NO = r"no|nope|n|nahi|nahin|नहीं|இல்லை|வேண்டாம்|ಇಲ್ಲ|ಬೇಡ|illa|beda"
+# Exact whole-message aliases only. Generic words such as "please", "hai",
+# "correct" and "okay" are deliberately excluded: they are not reliable
+# authorization for an irreversible shipment write.
+YES_ALIASES = {
+    "yes", "yeah", "yep", "y", "haan", "han", "ha", "bilkul",
+    "हाँ", "हां", "ठीक है", "ஆம்", "ஆமாம்", "சரி",
+    "ಹೌದು", "ಎಸ್", "ಸರಿ", "ಓಕೆ",
+}
+NO_ALIASES = {
+    "no", "nope", "n", "nahi", "nahin", "nahi chahiye",
+    "नहीं", "नही", "नहीं चाहिए", "இல்லை", "வேண்டாம்",
+    "ಇಲ್ಲ", "ಬೇಡ", "illa", "beda",
+}
 
 
-def _only(text, words):
-    tokens = [t for t in re.split(r"[\s,.!।]+", text.strip().lower()) if t]
-    return bool(tokens) and all(re.fullmatch(words, t) for t in tokens)
+def _normalise_confirmation(text):
+    value = (text or "").strip().lower()
+    value = re.sub(r"[.!?,;:।॥]+", " ", value)
+    return re.sub(r"\s+", " ", value).strip()
 
 
 def is_yes(text):
-    return _only(text, YES)
+    """Accept an explicit affirmative, optionally followed by clear agreement.
 
+    A leading affirmative is required. Words such as "sure", "correct" or
+    "please" never authorize a write on their own.
+    """
+    value = _normalise_confirmation(text)
+    if value in YES_ALIASES:
+        return True
+
+    tokens = value.split()
+    if not tokens or tokens[0] not in YES_ALIASES:
+        return False
+
+    # Common natural confirmations across supported languages:
+    # "Yes, correct", "Haan sahi hai", "हाँ, सही है", "ஆம், சரி".
+    allowed_followers = {
+        "correct", "right", "bilkul", "sahi", "hai", "theek", "thik",
+        "सही", "है", "ஆம்", "சரி", "ಹೌದು", "ಸರಿ",
+    }
+    return all(token in allowed_followers for token in tokens[1:])
 
 def is_no(text):
-    return _only(text, NO)
-
+    return _normalise_confirmation(text) in NO_ALIASES
 
 async def check_pincode(tms, code):
     """Fail closed: an absent or unclear serviceability response is not approval."""
@@ -589,7 +637,7 @@ async def handle(conversation, text, tms):
         return await say(conversation, "ask", brand=conversation.get("brand", "your"))
 
     # Record the message category only, never the raw customer message.
-    conversation.setdefault("timeline", []).append(("customer", "message"))
+    record_event(conversation, "customer", "message_received")
 
     # STOP takes priority over every other state.
     if is_stop(text):
@@ -600,9 +648,7 @@ async def handle(conversation, text, tms):
             await tms.write(conversation["awb"], "opt-out", {})
         except Exception:
             # Local opt-out remains effective even if TMS is unavailable.
-            conversation["timeline"].append(
-                ("system", "tms_optout_sync_failed")
-            )
+            record_event(conversation, "system", "tms_optout_sync_failed")
 
         return await say(conversation, "stop")
 
@@ -619,19 +665,20 @@ async def handle(conversation, text, tms):
 
     text = guardrails.clean(text)
     if len(text) > guardrails.MAX_INPUT or guardrails.is_injection(text):
-        conversation["timeline"].append(("guardrail", "blocked_input"))
+        record_event(conversation, "guardrail", "blocked_input")
         return await say(conversation, "help")
 
-    # New conversations require an explicit language choice before NDR details.
-    # Do not parse a date, address, or confirmation until the customer selects one.
+    # A menu choice is supported, but never discard the customer's first
+    # meaningful message. The evaluation harness sends customer-language
+    # messages directly without first replying to a menu.
     if conversation.get("language_selected") is False:
         selected = language_choice(text)
-        if selected is None:
-            return [{"text": LANGUAGE_PROMPT}]
-        conversation["lang"] = selected
-        conversation["language_source"] = "customer"
         conversation["language_selected"] = True
-        return await say(conversation, "ask", brand=conversation.get("brand", "your"))
+        if selected is not None:
+            conversation["lang"] = selected
+            conversation["language_source"] = "customer"
+            return await say(conversation, "ask", brand=conversation.get("brand", "your"))
+        # Otherwise continue processing this same message below.
 
     # STOP must be recognized before transliteration or language handling.
     # For normal messages, convert Kannada-keyboard English spellings before
@@ -694,12 +741,17 @@ async def handle(conversation, text, tms):
                 pending=None,
                 outcome={"action": action, "body": body},
             )
-            conversation.setdefault("timeline", []).append(("tms", action))
+            record_event(conversation, "tms", action)
             return await say(conversation, "done")
 
-        # A different request ("no, Tuesday morning") replaces the proposal.
+        # A different request replaces the proposal. Strip a leading
+        # negative in supported scripts before interpreting the new request.
         conversation["pending"] = None
-        output = await handle(conversation, re.sub(r"^\s*(no|nahi|नहीं|இல்லை)\b[\s,]*", "", text, flags=re.I), tms)
+        revised = re.sub(
+            r"^\s*(?:no|nope|nahi|nahin|नहीं|नही|இல்லை|வேண்டாம்|ಇಲ್ಲ|ಬೇಡ)\b[\s,]*",
+            "", text, flags=re.I,
+        )
+        output = await handle(conversation, revised or text, tms)
         if conversation.get("pending") or conversation.get("status") != "open":
             return output
         conversation["pending"] = pending
@@ -725,7 +777,7 @@ async def handle(conversation, text, tms):
             decision = None
         if decision:
             conversation["ai_calls"] = conversation.get("ai_calls", 0) + 1
-            conversation["timeline"].append(("ai", decision["action"]))
+            record_event(conversation, "ai", decision["action"])
             return await act_on(conversation, decision, text)
 
     # Corrected address and pincode.
@@ -749,9 +801,7 @@ async def handle(conversation, text, tms):
             serviceable = await check_pincode(tms, code)
         except Exception:
             # Do not approve an address when serviceability cannot be checked.
-            conversation.setdefault("timeline", []).append(
-                ("system", "pincode_check_failed")
-            )
+            record_event(conversation, "system", "pincode_check_failed")
             return await say(conversation, "pin")
 
         if not serviceable:

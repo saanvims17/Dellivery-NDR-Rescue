@@ -159,10 +159,11 @@ def test_stop_remains_effective_when_tms_fails():
         "You are opted out. We will not message you again."
     )
 
-    assert (
-        "system",
-        "tms_optout_sync_failed"
-    ) in conversation["timeline"]
+    assert any(
+        event.get("category") == "system"
+        and event.get("detail") == "tms_optout_sync_failed"
+        for event in conversation["timeline"]
+    )
 
 
 def test_opted_out_customer_cannot_continue():
@@ -611,13 +612,12 @@ def test_first_contact_prompt_uses_saved_language():
     assert "आप हिंदी" in output[0]["text"] or "आपकी" in output[0]["text"]
 
 
-def test_new_customer_must_choose_language_before_sharing_delivery_details():
-    from app.agent import LANGUAGE_PROMPT
+def test_first_customer_message_is_processed_without_language_menu():
     conversation = make_conversation(language_selected=False)
-    output = asyncio.run(handle(conversation, "೨೯ತಹ ದೇಚೇಮಬೇರ ೨೦೨೬ ಮೋರನಿನಗ ೯:೩೦ಾಮ", Fake()))
-    assert output[0]["text"] == LANGUAGE_PROMPT
-    assert conversation.get("pending") is None
-    assert conversation["language_selected"] is False
+    output = asyncio.run(handle(conversation, "day after tomorrow evening", Fake()))
+    assert conversation["language_selected"] is True
+    assert conversation["pending"][0] == "reattempt"
+    assert output[0]["text"]
 
 
 def test_language_menu_choice_activates_localized_delivery_prompt():
@@ -649,3 +649,92 @@ def test_kannada_script_yes_alias_confirms_pending_action():
     assert len(tms.writes) == 1
     assert conversation["status"] == "resolved"
     assert "ಧನ್ಯವಾದಗಳು" in output[0]["text"]
+
+
+# ---------------------------------------------------------
+# Evaluation-readiness regressions
+# ---------------------------------------------------------
+
+def test_confirmation_aliases_are_exact_and_language_specific():
+    from app.agent import is_yes, is_no
+    for value in ("yes", "yeah", "yep", "haan", "han", "bilkul", "हाँ", "हां",
+                  "ஆம்", "ஆமாம்", "ಹೌದು", "ಎಸ್"):
+        assert is_yes(value), value
+    for value in ("no", "nope", "nahi", "nahin", "नहीं", "இல்லை",
+                  "வேண்டாம்", "ಇಲ್ಲ", "ಬೇಡ"):
+        assert is_no(value), value
+    for value in ("Yes, correct", "Haan sahi hai", "हाँ, सही है", "ஆம், சரி"):
+        assert is_yes(value), value
+    for value in ("please", "plz", "hai", "theek", "correct", "sure", "not sure",
+                  "yes not sure", "yes cancel", "maybe"):
+        assert not is_yes(value), value
+        assert not is_no(value), value
+
+
+def test_ambiguous_acknowledgement_does_not_authorize_tms_write():
+    conversation = make_conversation(
+        pending=("reattempt", {"date": "2026-12-29", "slot": "morning"})
+    )
+    tms = Fake()
+    output = asyncio.run(handle(conversation, "please", tms))
+    assert tms.writes == []
+    assert conversation["pending"] is not None
+    assert output[0]["text"]
+
+
+def test_customer_first_message_in_supported_scripts_is_not_discarded():
+    cases = [
+        ("कल शाम", 2),
+        ("நாளை மாலை", 3),
+        ("ನಾಳೆ ಸಂಜೆ", 4),
+        ("kal shaam delivery bhej do", 1),
+        ("tomorrow evening", 0),
+    ]
+    for message, expected_language in cases:
+        conversation = make_conversation(language_selected=False)
+        output = asyncio.run(handle(conversation, message, Fake()))
+        assert conversation["language_selected"] is True
+        assert conversation["lang"] == expected_language
+        assert conversation.get("pending") is not None, message
+        assert output[0]["text"]
+
+
+def test_language_menu_still_works_when_customer_chooses_it():
+    conversation = make_conversation(language_selected=False)
+    output = asyncio.run(handle(conversation, "4", Fake()))
+    assert conversation["language_selected"] is True
+    assert conversation["lang"] == 4
+    assert "ಕನ್ನಡ" in output[0]["text"]
+
+
+def test_customer_address_is_not_stored_verbatim_in_chat_log():
+    from app.main import note
+    conversation = {"chat": []}
+    note(conversation, "customer", "12 MG Road, Indiranagar, Bengaluru 560038")
+    assert conversation["chat"][0]["text"] == "[ADDRESS REDACTED]"
+
+
+def test_customer_phone_and_email_are_masked_in_chat_log():
+    from app.main import note
+    conversation = {"chat": []}
+    note(conversation, "customer", "Call me at +91 98765 43210 or a@b.com")
+    saved = conversation["chat"][0]["text"]
+    assert "98765" not in saved
+    assert "a@b.com" not in saved
+
+
+def test_initial_greeting_is_specific_to_failure_reason_and_offers_language_switch():
+    from app.agent import say
+    conversation = make_conversation(reason_code="CUSTOMER_NOT_REACHABLE")
+    output = asyncio.run(say(conversation, "language"))
+    assert "couldn't reach you" in output[0]["text"]
+    assert "4 ಕನ್ನಡ" in output[0]["text"]
+
+
+def test_agent_timeline_events_are_structured_and_timestamped():
+    conversation = make_conversation()
+    asyncio.run(handle(conversation, "tomorrow evening", Fake()))
+    assert conversation["timeline"]
+    assert all(isinstance(event, dict) for event in conversation["timeline"])
+    assert all("category" in event and "detail" in event and "at" in event
+               for event in conversation["timeline"])

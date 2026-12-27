@@ -227,9 +227,15 @@ def everything() -> list[dict]:
 
 
 def note(conversation: dict, who: str, text: str) -> None:
+    # Conversation history is visible in the ops console and is also retained
+    # for support diagnostics. Do not persist customer PII in that log.
+    safe_text = text
+    if who == "customer":
+        from .guardrails import looks_like_address, mask_pii
+        safe_text = "[ADDRESS REDACTED]" if looks_like_address(text) else mask_pii(text)
     conversation.setdefault("chat", []).append({
         "who": who,
-        "text": text,
+        "text": safe_text,
         "at": time.time(),
     })
 
@@ -322,6 +328,27 @@ def extract_events(response) -> list[dict]:
     return []
 
 
+async def fetch_ndr_event(tms: TMS, awb: str) -> dict | None:
+    """Resolve an AWB to its NDR, using the documented shipment endpoint as fallback."""
+    response = await tms.call(
+        "GET",
+        f"/v1/ndr?awb={quote(awb, safe='')}",
+    )
+    event = find(response)
+    if event is not None:
+        return event
+
+    # Some sandbox versions expose the NDR reason only through the shipment
+    # resource; do not assume the undocumented ?awb= list filter is supported.
+    shipment = await tms.get_shipments(awb)
+    event = find(shipment)
+    if event is not None:
+        return event
+    if isinstance(shipment, dict) and shipment.get("awb"):
+        return shipment
+    return None
+
+
 def recipient_for(event) -> str | None:
     """DEMO_CUSTOMER_PHONE always wins, so test data never messages strangers."""
     if DEMO_CUSTOMER_PHONE:
@@ -347,24 +374,29 @@ async def push(conversation: dict, texts: list[str]) -> str:
 
 
 def require_tms_key() -> str:
-    if not KEY:
+    """Read the TMS credential at request time, not only at module import.
+
+    Render injects environment variables into each running process at deploy
+    time. Reading the current process environment here also avoids relying on
+    a stale module-level value if configuration is refreshed during runtime.
+    """
+    global KEY
+
+    configured_key = os.environ.get("TMS_KEY")
+    key = configured_key.strip() if configured_key is not None else KEY
+
+    if not key:
         raise HTTPException(
             status_code=503,
             detail="TMS integration is not configured",
         )
 
-    return KEY
+    KEY = key
+    return key
 
 
 def get_conversation_key(cid: str) -> str:
-    key = CONVERSATION_KEYS.get(cid) or KEY
-
-    if not key:
-        raise HTTPException(
-            status_code=503,
-            detail="TMS credentials unavailable for this conversation",
-        )
-
+    key = CONVERSATION_KEYS.get(cid) or require_tms_key()
     return key
 
 
@@ -437,15 +469,7 @@ async def create(
 
         # Fetch authoritative NDR data if no event was supplied.
         if event is None:
-            response = await TMS(key).call(
-                "GET",
-                f"/v1/ndr?awb={quote(awb, safe='')}",
-            )
-            event_data = find(response)
-
-            if event_data is None and isinstance(response, dict):
-                if response.get("awb"):
-                    event_data = response
+            event_data = await fetch_ndr_event(TMS(key), awb)
 
         else:
             event_data = event
@@ -742,7 +766,8 @@ def listing(
     contacted = [
         conversation
         for conversation in conversations
-        if conversation.get("chat")
+        if conversation.get("whatsapp") == "sent"
+        or any(item.get("who") == "customer" for item in conversation.get("chat", []))
     ]
 
     resolved = [
@@ -1370,30 +1395,22 @@ async def remind(cid: str):
 
         else:
             conversation["reminded"] = True
+            # Persist the one-shot claim before the external send. A process
+            # restart after delivery must not schedule the same reminder again.
+            save(conversation)
 
             output = await say(conversation, "remind")
-            recipient = decrypt_phone(conversation.get("phone_ciphertext"), PHONE_HASH_SECRET)
-            if recipient and TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_WHATSAPP_FROM:
-                try:
-                    sid = await send_whatsapp_message(
-                        TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
-                        TWILIO_WHATSAPP_FROM, recipient, output[0]["text"],
-                    )
-                    timeline(conversation, "whatsapp_reminder_sent", sid)
-                except Exception as exc:
-                    timeline(conversation, "whatsapp_reminder_failed", type(exc).__name__)
-
             for message in output:
-                note(
-                    conversation,
-                    "agent",
-                    message["text"],
-                )
+                note(conversation, "agent", message["text"])
 
-            await push(conversation, [m["text"] for m in output])
+            # push() is the single delivery path. Previously this code sent
+            # directly through Twilio and then called push(), duplicating the
+            # reminder to the same WhatsApp recipient.
+            delivery = await push(conversation, [m["text"] for m in output])
             timeline(
                 conversation,
                 "reminder_sent",
+                delivery,
             )
 
         save(conversation)
