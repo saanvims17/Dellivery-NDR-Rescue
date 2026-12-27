@@ -1214,7 +1214,7 @@ async def twilio_whatsapp(request: Request):
         "SELECT id, data FROM conv ORDER BY rowid DESC"
     ).fetchall():
         try:
-            saved = json.loads(row[1])
+            saved = _decode_conversation(row[1])
         except (TypeError, ValueError):
             continue
 
