@@ -138,8 +138,10 @@ def test_twilio_webhook_valid_request_and_duplicate(monkeypatch):
     )
 
     assert count == 1
-    assert len(saved["chat"]) == 1
+    assert len(saved["chat"]) == 2
     assert saved["chat"][0]["who"] == "customer"
+    assert saved["chat"][1]["who"] == "agent"
+    assert "support team" in first.text.lower()
 
     db.close()
     main.CONVERSATION_KEYS.pop(cid, None)

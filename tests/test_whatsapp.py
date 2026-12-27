@@ -5,6 +5,8 @@ import hmac
 from app.whatsapp import (
     normalize_phone,
     phone_digest,
+    encrypt_phone,
+    decrypt_phone,
     valid_twilio_signature,
     twiml,
 )
@@ -51,3 +53,12 @@ def test_twiml_escapes_customer_text():
     result = twiml(["Hello <world> & welcome"])
     assert "&lt;world&gt; &amp; welcome" in result
     assert "<Message>" in result
+
+
+
+def test_phone_encryption_round_trip_and_secret_isolation():
+    token = encrypt_phone("9876543210", "encryption-secret")
+    assert token
+    assert decrypt_phone(token, "encryption-secret") == "+919876543210"
+    assert decrypt_phone(token, "different-secret") is None
+    assert "+919876543210" not in token

@@ -23,6 +23,8 @@ from .tms import TMS
 from .whatsapp import (
     normalize_phone,
     phone_digest,
+    encrypt_phone,
+    decrypt_phone,
     parse_form,
     valid_twilio_signature,
     twiml,
@@ -432,6 +434,7 @@ async def create(
             "key_fingerprint": key_fingerprint,
             "brand": event_data.get("brand") or "",
             "phone": phone_hash,
+            "phone_ciphertext": encrypt_phone(raw_phone, PHONE_HASH_SECRET) if normalize_phone(raw_phone) else None,
             "city": address.get("city") or "",
             "address": {
                 "line1": address.get("line1") or "",
@@ -511,11 +514,14 @@ async def receive(cid: str, text: str) -> list[dict]:
         key = get_conversation_key(cid)
 
         try:
-            output = await handle(
-                conversation,
-                text,
-                TMS(key),
-            )
+            if conversation.get("status") == "human" and not text.strip().lower().startswith("stop"):
+                output = await say(conversation, "human")
+            elif conversation.get("status") == "handoff" and not text.strip().lower().startswith("stop"):
+                output = await say(conversation, "handoff")
+            elif conversation.get("status") in {"resolved", "closed"} and not text.strip().lower().startswith("stop"):
+                output = await say(conversation, "closed")
+            else:
+                output = await handle(conversation, text, TMS(key))
 
         except Exception as exc:
             # A failed TMS write must not discard a pending action.
@@ -542,7 +548,7 @@ async def receive(cid: str, text: str) -> list[dict]:
                     type(exc).__name__,
                 )
 
-                output = []
+                output = await say(conversation, "handoff")
 
         for message in output:
             note(conversation, "agent", message["text"])
@@ -799,14 +805,21 @@ async def act(
                     detail="Operator message is required",
                 )
 
-            # This displays the operator message in the web chat.
-            # It is not a WhatsApp/SMS delivery integration.
-            note(conversation, "agent", message.text)
+            recipient = decrypt_phone(conversation.get("phone_ciphertext"), PHONE_HASH_SECRET)
+            if not recipient:
+                raise HTTPException(status_code=409, detail="Customer WhatsApp number is unavailable for this conversation")
+            try:
+                sid = await send_whatsapp_message(
+                    TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
+                    TWILIO_WHATSAPP_FROM, recipient, message.text,
+                )
+            except Exception as exc:
+                timeline(conversation, "operator_message_failed", type(exc).__name__)
+                save(conversation)
+                raise HTTPException(status_code=502, detail="WhatsApp message could not be delivered")
 
-            timeline(
-                conversation,
-                "operator_message",
-            )
+            note(conversation, "agent", message.text)
+            timeline(conversation, "operator_message", sid)
 
         else:
             raise HTTPException(
@@ -870,7 +883,12 @@ async def send_initial_whatsapp(
             "SELECT status FROM twilio_outbound WHERE conversation_id = ?",
             (cid,),
         ).fetchone()
-        return row[0] if row else "duplicate_prevented"
+        if not row or row[0] != "failed":
+            return row[0] if row else "duplicate_prevented"
+        db.execute(
+            "UPDATE twilio_outbound SET sid = NULL, status = 'sending', created_at = ? WHERE conversation_id = ? AND status = 'failed'",
+            (time.time(), cid),
+        )
 
     try:
         sid = await send_whatsapp_message(
@@ -955,11 +973,14 @@ async def new_test(
         else ""
     )
 
-    recipient = (
-        sandbox_phone
-        if normalize_phone(sandbox_phone)
-        else DEMO_CUSTOMER_PHONE
-    )
+    recipient = sandbox_phone if normalize_phone(sandbox_phone) else DEMO_CUSTOMER_PHONE
+
+    # Match inbound WhatsApp messages to the exact recipient used for the greeting.
+    normalized_recipient = normalize_phone(recipient)
+    if normalized_recipient:
+        conversation["phone"] = phone_digest(normalized_recipient, PHONE_HASH_SECRET)
+        conversation["phone_ciphertext"] = encrypt_phone(normalized_recipient, PHONE_HASH_SECRET)
+        save(conversation)
 
     whatsapp_status = await send_initial_whatsapp(
         conversation,
@@ -1257,10 +1278,17 @@ async def remind(cid: str):
         else:
             conversation["reminded"] = True
 
-            output = await say(
-                conversation,
-                "remind",
-            )
+            output = await say(conversation, "remind")
+            recipient = decrypt_phone(conversation.get("phone_ciphertext"), PHONE_HASH_SECRET)
+            if recipient and TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_WHATSAPP_FROM:
+                try:
+                    sid = await send_whatsapp_message(
+                        TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
+                        TWILIO_WHATSAPP_FROM, recipient, output[0]["text"],
+                    )
+                    timeline(conversation, "whatsapp_reminder_sent", sid)
+                except Exception as exc:
+                    timeline(conversation, "whatsapp_reminder_failed", type(exc).__name__)
 
             for message in output:
                 note(

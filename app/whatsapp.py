@@ -6,6 +6,27 @@ import hmac
 import re
 from urllib.parse import parse_qs
 import httpx
+from cryptography.fernet import Fernet, InvalidToken
+
+def _phone_cipher(secret: str):
+    if not secret:
+        return None
+    key = base64.urlsafe_b64encode(hashlib.sha256(("dellivery-phone-v1:" + secret).encode()).digest())
+    return Fernet(key)
+
+def encrypt_phone(value: str, secret: str) -> str | None:
+    normalized = normalize_phone(value)
+    cipher = _phone_cipher(secret)
+    return cipher.encrypt(normalized.encode()).decode() if normalized and cipher else None
+
+def decrypt_phone(token: str | None, secret: str) -> str | None:
+    cipher = _phone_cipher(secret)
+    if not token or not cipher:
+        return None
+    try:
+        return normalize_phone(cipher.decrypt(token.encode()).decode())
+    except (InvalidToken, ValueError, TypeError):
+        return None
 
 def normalize_phone(value: str) -> str | None:
     value = (value or "").strip()

@@ -107,6 +107,24 @@ M = {
         "अभी अपडेट पूरा नहीं हो पाया। आपका अनुरोध लंबित है। दोबारा प्रयास के लिए YES या रद्द करने के लिए NO भेजें।",
         "இப்போது புதுப்பிக்க முடியவில்லை. உங்கள் கோரிக்கை நிலுவையில் உள்ளது. மீண்டும் முயற்சிக்க YES அல்லது ரத்து செய்ய NO அனுப்பவும்.",
     ],
+    "human": [
+        "A team member is handling this delivery. Your message has been shared with them.",
+        "Hamari team aapki delivery dekh rahi hai. Aapka message un tak pahucha diya hai.",
+        "हमारी टीम आपकी डिलीवरी देख रही है। आपका संदेश उन्हें भेज दिया गया है।",
+        "எங்கள் குழு உங்கள் டெலிவரியை கவனித்து வருகிறது. உங்கள் செய்தி அவர்களிடம் பகிரப்பட்டுள்ளது.",
+    ],
+    "handoff": [
+        "Our support team will help with this delivery. Your message has been recorded.",
+        "Hamari support team is delivery mein madad karegi. Aapka message note kar liya hai.",
+        "हमारी सहायता टीम इस डिलीवरी में मदद करेगी। आपका संदेश दर्ज कर लिया गया है।",
+        "எங்கள் ஆதரவு குழு இந்த டெலிவரியில் உதவும். உங்கள் செய்தி பதிவு செய்யப்பட்டது.",
+    ],
+    "closed": [
+        "This delivery conversation is closed. Please contact the seller if you still need help.",
+        "Yeh delivery conversation band ho gayi hai. Madad ke liye seller se sampark karein.",
+        "यह डिलीवरी बातचीत बंद हो चुकी है। मदद के लिए विक्रेता से संपर्क करें।",
+        "இந்த டெலிவரி உரையாடல் முடிக்கப்பட்டது. உதவிக்கு விற்பனையாளரை தொடர்பு கொள்ளவும்.",
+    ],
 }
 
 
