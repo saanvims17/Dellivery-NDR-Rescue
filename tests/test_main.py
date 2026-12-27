@@ -214,3 +214,83 @@ def test_remind_rechecks_pending_confirmation_before_sending(monkeypatch):
 
     assert pushes == []
     assert conversation["reminded"] is False
+
+
+def test_push_refuses_to_send_after_phone_hash_is_opted_out(monkeypatch):
+    from app.whatsapp import phone_digest
+
+    monkeypatch.setattr(main, "PHONE_HASH_SECRET", "stop-test-secret")
+    sender = "+919876500001"
+    phone_hash = phone_digest(sender, main.PHONE_HASH_SECRET)
+    main.db.execute("INSERT OR IGNORE INTO optout (phone) VALUES (?)", (phone_hash,))
+    sent = []
+
+    async def fake_send(*args):
+        sent.append(args)
+        return "SM-test"
+
+    monkeypatch.setattr(main, "send_whatsapp_message", fake_send)
+    conversation = {
+        "id": "stop-guard-test",
+        "phone": phone_hash,
+        "phone_ciphertext": "encrypted-recipient",
+        "status": "open",
+    }
+
+    result = asyncio.run(main.push(conversation, ["A delayed message"]))
+
+    assert result == "skipped_opted_out"
+    assert sent == []
+
+
+def test_twilio_stop_is_persisted_even_without_matching_conversation(monkeypatch):
+    from urllib.parse import urlencode
+    from starlette.requests import Request
+    import uuid
+
+    monkeypatch.setattr(main, "TWILIO_AUTH_TOKEN", "test-auth-token")
+    monkeypatch.setattr(main, "TWILIO_PUBLIC_BASE_URL", "https://example.test")
+    monkeypatch.setattr(main, "PHONE_HASH_SECRET", "stop-webhook-secret")
+    monkeypatch.setattr(main, "valid_twilio_signature", lambda *_args: True)
+
+    sender = "whatsapp:+919876500002"
+    message_sid = "SM" + uuid.uuid4().hex
+    body = urlencode({
+        "From": sender,
+        "Body": "STOP",
+        "MessageSid": message_sid,
+    }).encode()
+
+    async def make_request():
+        async def receive_body():
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        request = Request(
+            {
+                "type": "http",
+                "method": "POST",
+                "scheme": "https",
+                "path": "/webhooks/twilio/whatsapp",
+                "query_string": b"",
+                "headers": [(b"x-twilio-signature", b"test-signature")],
+                "server": ("example.test", 443),
+                "client": ("127.0.0.1", 1234),
+            },
+            receive_body,
+        )
+        return await main.twilio_whatsapp(request)
+
+    response = asyncio.run(make_request())
+    assert response.status_code == 200
+    assert "opted out" in response.body.decode().lower()
+
+    from app.whatsapp import phone_digest
+    sender_hash = phone_digest(sender, main.PHONE_HASH_SECRET)
+    assert main.db.execute(
+        "SELECT 1 FROM optout WHERE phone = ?",
+        (sender_hash,),
+    ).fetchone()
+
+    # Twilio retries with the same SID must replay the acknowledgement.
+    replay = asyncio.run(make_request())
+    assert replay.body == response.body
