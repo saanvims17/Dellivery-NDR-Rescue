@@ -13,6 +13,20 @@ Check delivery first: `python check_whatsapp.py`.
 The sandbox only reaches joined numbers, free-form messages need a message from you in the last 24 h, and the join expires after 3 days (send `join <code>` again).
 Sending STOP also opts your number out locally: delete `ndr.db*` to test again. Twilio's sandbox may treat STOP as leaving the sandbox; rejoin afterwards.
 
+## Health checks and integration diagnosis
+
+After starting Uvicorn and the ngrok tunnel, verify the local app and the public tunnel:
+
+```bash
+curl -i http://127.0.0.1:8000/health
+curl -i https://YOUR_NGROK_HOST/health
+curl -i https://YOUR_NGROK_HOST/health/ready
+```
+
+`/health` is a liveness check. `/health/ready` reports database health and whether TMS/Twilio configuration is present; it never returns credential values. A configured integration does not prove that the external provider accepts requests. For Twilio, configure the Sandbox inbound URL as `https://YOUR_NGROK_HOST/webhooks/twilio/whatsapp` with POST, and make `TWILIO_PUBLIC_BASE_URL` exactly `https://YOUR_NGROK_HOST` (no path or trailing slash). Keep the tunnel and Uvicorn process running while testing.
+
+The default optional OpenAI model is `gpt-4.1-mini`; set `OPENAI_MODEL` explicitly to override it. The deterministic rules and reviewed templates remain the fallback when no OpenAI key is configured or the model call fails.
+
 ## TMS webhook (optional)
 Register `<public URL>/api/webhook?token=<WEBHOOK_SECRET>` with `POST /v1/webhooks`.
 
