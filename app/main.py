@@ -227,9 +227,15 @@ def everything() -> list[dict]:
 
 
 def note(conversation: dict, who: str, text: str) -> None:
+    # Conversation history is visible in the ops console and is also retained
+    # for support diagnostics. Do not persist customer PII in that log.
+    safe_text = text
+    if who == "customer":
+        from .guardrails import looks_like_address, mask_pii
+        safe_text = "[ADDRESS REDACTED]" if looks_like_address(text) else mask_pii(text)
     conversation.setdefault("chat", []).append({
         "who": who,
-        "text": text,
+        "text": safe_text,
         "at": time.time(),
     })
 
@@ -742,7 +748,8 @@ def listing(
     contacted = [
         conversation
         for conversation in conversations
-        if conversation.get("chat")
+        if conversation.get("whatsapp") == "sent"
+        or any(item.get("who") == "customer" for item in conversation.get("chat", []))
     ]
 
     resolved = [
@@ -1372,28 +1379,17 @@ async def remind(cid: str):
             conversation["reminded"] = True
 
             output = await say(conversation, "remind")
-            recipient = decrypt_phone(conversation.get("phone_ciphertext"), PHONE_HASH_SECRET)
-            if recipient and TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_WHATSAPP_FROM:
-                try:
-                    sid = await send_whatsapp_message(
-                        TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
-                        TWILIO_WHATSAPP_FROM, recipient, output[0]["text"],
-                    )
-                    timeline(conversation, "whatsapp_reminder_sent", sid)
-                except Exception as exc:
-                    timeline(conversation, "whatsapp_reminder_failed", type(exc).__name__)
-
             for message in output:
-                note(
-                    conversation,
-                    "agent",
-                    message["text"],
-                )
+                note(conversation, "agent", message["text"])
 
-            await push(conversation, [m["text"] for m in output])
+            # push() is the single delivery path. Previously this code sent
+            # directly through Twilio and then called push(), duplicating the
+            # reminder to the same WhatsApp recipient.
+            delivery = await push(conversation, [m["text"] for m in output])
             timeline(
                 conversation,
                 "reminder_sent",
+                delivery,
             )
 
         save(conversation)
