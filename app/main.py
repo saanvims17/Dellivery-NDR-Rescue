@@ -497,6 +497,7 @@ async def create(
                 "line1": address.get("line1") or "",
                 "landmark": address.get("landmark") or "",
             },
+            "language_selected": False,
             "lang": {
                 "en": 0,
                 "english": 0,
@@ -537,11 +538,7 @@ async def create(
             )
 
         else:
-            output = await say(
-                conversation,
-                "ask",
-                brand=conversation["brand"] or "your",
-            )
+            output = await say(conversation, "language")
 
             for message in output:
                 note(conversation, "agent", message["text"])
