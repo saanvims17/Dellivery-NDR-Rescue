@@ -328,6 +328,27 @@ def extract_events(response) -> list[dict]:
     return []
 
 
+async def fetch_ndr_event(tms: TMS, awb: str) -> dict | None:
+    """Resolve an AWB to its NDR, using the documented shipment endpoint as fallback."""
+    response = await tms.call(
+        "GET",
+        f"/v1/ndr?awb={quote(awb, safe='')}",
+    )
+    event = find(response)
+    if event is not None:
+        return event
+
+    # Some sandbox versions expose the NDR reason only through the shipment
+    # resource; do not assume the undocumented ?awb= list filter is supported.
+    shipment = await tms.get_shipments(awb)
+    event = find(shipment)
+    if event is not None:
+        return event
+    if isinstance(shipment, dict) and shipment.get("awb"):
+        return shipment
+    return None
+
+
 def recipient_for(event) -> str | None:
     """DEMO_CUSTOMER_PHONE always wins, so test data never messages strangers."""
     if DEMO_CUSTOMER_PHONE:
@@ -443,15 +464,7 @@ async def create(
 
         # Fetch authoritative NDR data if no event was supplied.
         if event is None:
-            response = await TMS(key).call(
-                "GET",
-                f"/v1/ndr?awb={quote(awb, safe='')}",
-            )
-            event_data = find(response)
-
-            if event_data is None and isinstance(response, dict):
-                if response.get("awb"):
-                    event_data = response
+            event_data = await fetch_ndr_event(TMS(key), awb)
 
         else:
             event_data = event
