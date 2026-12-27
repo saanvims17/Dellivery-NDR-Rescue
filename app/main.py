@@ -412,12 +412,20 @@ def hooks() -> None:
         )
 
 
-def ops(password: str) -> None:
-    if not OPS or password != OPS:
-        raise HTTPException(
-            status_code=401,
-            detail="Invalid operations credentials",
-        )
+_OPS_FAILURES: dict[str, list[float]] = {}
+
+def ops(password: str, request: Request) -> None:
+    client = request.client.host if request.client else "unknown"
+    now = time.monotonic()
+    failures = [stamp for stamp in _OPS_FAILURES.get(client, []) if now - stamp < 60]
+    _OPS_FAILURES[client] = failures
+    if len(failures) >= 10:
+        raise HTTPException(status_code=429, detail="Too many sign-in attempts")
+    if not OPS or not hmac.compare_digest(password or "", OPS):
+        failures.append(now)
+        _OPS_FAILURES[client] = failures
+        raise HTTPException(status_code=401, detail="Invalid operations credentials")
+    _OPS_FAILURES.pop(client, None)
 
 
 # =========================================================
@@ -783,9 +791,10 @@ async def chat_send(
 
 @app.get("/api/ops")
 def listing(
+    request: Request,
     x_ops: str = Header(default=""),
 ):
-    ops(x_ops)
+    ops(x_ops, request)
 
     conversations = everything()
 
@@ -847,9 +856,10 @@ def listing(
 @app.get("/api/ops/{cid}")
 def detail(
     cid: str,
+    request: Request,
     x_ops: str = Header(default=""),
 ):
-    ops(x_ops)
+    ops(x_ops, request)
 
     conversation = load(cid)
 
@@ -877,10 +887,11 @@ def detail(
 async def act(
     cid: str,
     action: str,
+    request: Request,
     message: OperatorMessage | None = None,
     x_ops: str = Header(default=""),
 ):
-    ops(x_ops)
+    ops(x_ops, request)
 
     async with locks[cid]:
         conversation = load(cid)
@@ -1069,9 +1080,10 @@ TEST_REASONS = itertools.cycle((
 
 @app.post("/api/ops-new")
 async def new_test(
+    request: Request,
     x_ops: str = Header(default=""),
 ):
-    ops(x_ops)
+    ops(x_ops, request)
 
     key = require_tms_key()
 
