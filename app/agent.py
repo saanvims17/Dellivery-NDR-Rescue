@@ -580,17 +580,14 @@ async def handle(conversation, text, tms):
         conversation["timeline"].append(("guardrail", "blocked_input"))
         return await say(conversation, "help")
 
-    # The customer's latest clearly identifiable language takes precedence over
-    # the initial TMS preference and any model guess. Short replies/digits keep
-    # the previous preference.
-    detected_language = update_customer_language(conversation, text)
-
-    text = english_words(text)
-
     # Convert supported English words typed with a Kannada keyboard before
     # language detection, so transliterated Kannada date/time replies are
     # handled consistently with native Kannada script.
     text = english_words(text)
+
+    # The customer's latest clearly identifiable language takes precedence over
+    # the initial TMS preference and any model guess. Short replies/digits keep
+    # the previous preference.
     update_customer_language(conversation, text)
 
     # Handle abusive messages politely and close the automated conversation.
