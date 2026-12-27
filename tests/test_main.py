@@ -294,3 +294,42 @@ def test_twilio_stop_is_persisted_even_without_matching_conversation(monkeypatch
     # Twilio retries with the same SID must replay the acknowledgement.
     replay = asyncio.run(make_request())
     assert replay.body == response.body
+
+
+def test_health_endpoint_is_lightweight_liveness_check():
+    assert main.health() == {"status": "ok"}
+
+
+def test_readiness_reports_dependencies_without_exposing_secrets(monkeypatch):
+    monkeypatch.setattr(main, "TWILIO_AUTH_TOKEN", "secret-token")
+    monkeypatch.setattr(main, "TWILIO_PUBLIC_BASE_URL", "https://example.test")
+    monkeypatch.setattr(main, "PHONE_HASH_SECRET", "hash-secret")
+    monkeypatch.setattr(main, "TWILIO_ACCOUNT_SID", "AC-secret")
+    monkeypatch.setattr(main, "KEY", "tms-secret")
+    monkeypatch.setattr(main, "SEND_REAL", False)
+    monkeypatch.setattr(main, "POLL_ENABLED", False)
+
+    result = main.readiness()
+
+    assert result == {
+        "status": "ready",
+        "database": "ok",
+        "tms_configured": True,
+        "twilio_configured": True,
+        "real_customer_messaging": False,
+        "polling_enabled": False,
+    }
+    assert "secret-token" not in str(result)
+    assert "hash-secret" not in str(result)
+    assert "tms-secret" not in str(result)
+
+
+def test_readiness_reports_database_failure(monkeypatch):
+    class BrokenDB:
+        def execute(self, *_args):
+            raise main.sqlite3.OperationalError("database unavailable")
+
+    monkeypatch.setattr(main, "db", BrokenDB())
+    result = main.readiness()
+    assert result["status"] == "degraded"
+    assert result["database"] == "error"
