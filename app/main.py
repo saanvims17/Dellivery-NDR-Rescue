@@ -75,6 +75,38 @@ EVAL_ENABLED = os.getenv("EVAL_HOOKS", "0") == "1"
 app = FastAPI(title="Dellivery NDR Rescue")
 
 
+@app.get("/health")
+def health():
+    """Lightweight liveness endpoint for Render/ngrok and uptime checks."""
+    return {"status": "ok"}
+
+
+@app.get("/health/ready")
+def readiness():
+    """Report dependency configuration without exposing credentials."""
+    try:
+        db.execute("SELECT 1").fetchone()
+        database_ok = True
+    except sqlite3.Error:
+        database_ok = False
+
+    twilio_ok = all((
+        bool(TWILIO_AUTH_TOKEN),
+        bool(TWILIO_PUBLIC_BASE_URL),
+        bool(PHONE_HASH_SECRET),
+        bool(TWILIO_ACCOUNT_SID),
+    ))
+    tms_ok = bool(os.getenv("TMS_KEY", "").strip() or KEY)
+    return {
+        "status": "ready" if database_ok else "degraded",
+        "database": "ok" if database_ok else "error",
+        "tms_configured": tms_ok,
+        "twilio_configured": twilio_ok,
+        "real_customer_messaging": SEND_REAL,
+        "polling_enabled": POLL_ENABLED,
+    }
+
+
 @app.middleware("http")
 async def security_response_headers(request: Request, call_next):
     response = await call_next(request)
@@ -1596,7 +1628,7 @@ async def reminders():
 
 @app.on_event("startup")
 async def boot():
-    model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-6-luna"
+    model = os.getenv("OPENAI_MODEL", "").strip() or "gpt-4.1-mini"
     print("AI agent:", f"ON ({model})" if os.getenv("OPENAI_API_KEY", "").strip() else "OFF (rules only)", flush=True)
     app.state.tasks = [
         asyncio.create_task(reminders()),
